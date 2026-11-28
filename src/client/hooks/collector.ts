@@ -101,6 +101,8 @@ export interface HookSource<L extends HookSpoolLine, P> {
   recordBytes(log: ImportLog): number;
   /** The `x-codetelemetry-source-format` value. */
   format: string;
+  /** Bounded upkeep of files the client's hook keeps beside the spool, once per tick. */
+  sweep?(stateDir: string, now: number, limits: HookLimits): Promise<void>;
 }
 
 /** The files a hook client keeps in its state directory. */
@@ -1049,6 +1051,8 @@ export class HookCollector<L extends HookSpoolLine, P> {
       if (!this.pending) await this.collect(segments, now, opts.immediate === true);
       segments = await this.retire(segments, now);
       this.segmentsSeen = segments;
+      // Upkeep never stops delivery.
+      await this.source.sweep?.(this.options.stateDir, now, this.limits).catch(() => {});
       try {
         const stat = await fs.lstat(this.files.dropped);
         this.hookDrops = stat.isFile() ? stat.size : 0;

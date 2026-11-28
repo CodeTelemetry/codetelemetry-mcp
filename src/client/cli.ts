@@ -18,6 +18,9 @@ import { runKiroCommand } from "./kiro/command.ts";
 import type { KiroServiceOptions } from "./kiro/service.ts";
 import { PUBLIC_SESSIONS_HELP, runPublicSessionsCommand } from "./publicSessionsCommand.ts";
 import { cursorNodeNotice, runCursorCommand, type CursorCommandHost } from "./cursor/command.ts";
+import { runActivityCommand, type ActivityHost } from "./hooks/client.ts";
+import { ANTIGRAVITY_CLIENT } from "./antigravity/client.ts";
+import { DEVIN_CLIENT } from "./devin/client.ts";
 import { CursorPreflightRefusal, cursorPreflight } from "./cursor/preflight.ts";
 import { spawn } from "node:child_process";
 import { onboard, type OnboardClient } from "./onboard.ts";
@@ -80,7 +83,7 @@ function parse(argv: string[]): Parsed {
   return { _, flags };
 }
 
-const HELP = `codetelemetry-connect — wire Claude Code, OpenAI Codex, pi, Kiro or Cursor into CodeTelemetry
+const HELP = `codetelemetry-connect — wire Claude Code, OpenAI Codex, pi, Kiro, Cursor, Antigravity or Devin into CodeTelemetry
 
 Usage:
   codetelemetry-connect repository-metadata <rollout files> [--send]
@@ -115,12 +118,14 @@ Usage:
                                               no key, nothing sent (see below)
   codetelemetry-connect cursor status|collect|enable|disable|uninstall|retry-rejected
                                            Manage the Cursor hooks collector (see below)
+  codetelemetry-connect antigravity|devin status|collect|enable|disable|uninstall|retry-rejected
+                                           Manage the Antigravity or Devin hooks collector (see below)
   codetelemetry-connect import [opts]         Backfill past Claude Code / Codex
                                               sessions from local history files
                                               (see below)
 
 Options:
-  --client claude|codex|pi|kiro|cursor
+  --client claude|codex|pi|kiro|cursor|antigravity|devin
                          Which coding agent to configure (default claude).
                          pi: write the otel block of ~/.pi/agent/settings.json
                          (traces only; pi also needs its exporter extension:
@@ -282,7 +287,21 @@ Cursor (--client cursor):
                          Also delete those paths
   cursor retry-rejected  Send batches the service refused once more
   cursor collect [--once]
-                         Run the collector in the foreground`;
+                         Run the collector in the foreground
+
+Antigravity and Devin (--client antigravity, --client devin):
+  \`login --client antigravity\` adds one named entry to ~/.gemini/config/hooks.json,
+  which the Antigravity App, IDE and CLI share. \`login --client devin\` adds
+  entries to the "hooks" key of ~/.config/devin/config.json, which Devin CLI and
+  Devin Desktop share. Your other hooks are kept. Each installs a hook program
+  and starts a background collector, as for Cursor. Requires Node.js 24 or newer
+  on Linux or macOS. Each session records its surface (App, IDE or CLI; CLI,
+  Desktop or Cloud). Devin Cloud uses the CodeTelemetry Devin plugin instead.
+  A new install sends prompt text, tool commands, tool output and error text,
+  with tool names, outcomes, exit codes and sizes; --no-enrich keeps the
+  metadata only. --hooks-only and --hooks-manual work as for Cursor.
+  antigravity|devin status, disable, enable, uninstall [--purge],
+  retry-rejected and collect [--once] work as their cursor counterparts.`;
 
 function out(line: string): void {
   process.stdout.write(line + "\n");
@@ -379,6 +398,8 @@ const COMMON_FLAGS = ["json", "help", "h", "api-base", "endpoint", "codex", "cli
 /** Flags only `--client cursor` takes. `proxy-settings` is how the parser
  *  names `--no-proxy-settings`. */
 const CURSOR_FLAGS = ["identity", "hooks-only", "hooks-manual", "proxy-settings"];
+/** Of those, the ones the activity-hook clients (Antigravity, Devin) take too. */
+const ACTIVITY_FLAGS = ["hooks-only", "hooks-manual"];
 const ONBOARDING_FLAGS = new Set([
   ...COMMON_FLAGS,
   "enrich", "open", "test", "verify",
@@ -594,8 +615,9 @@ async function runImportCommand(
   if (client === "kiro") {
     out("Kiro V3 uses the bounded background collector. Use kiro collect; history import does not support this source."); return 1;
   }
-  if (client === "cursor") {
-    out("Cursor sessions are collected by its hooks as they happen; history import does not support this source. Use --source claude-code, codex or all.");
+  if (client === "cursor" || client === "antigravity" || client === "devin") {
+    const label = client === "cursor" ? "Cursor" : client === "antigravity" ? "Antigravity" : "Devin";
+    out(`${label} sessions are collected by its hooks as they happen; history import does not support this source. Use --source claude-code, codex or all.`);
     return 1;
   }
   if (client === "pi" || str(flags, "source") === "pi") {
@@ -723,7 +745,7 @@ async function runImportCommand(
 /** What a caller may replace: the machine the Cursor collector is installed on,
  *  the service manager the Kiro collector is enabled with, and the fetch
  *  onboarding uses. Tests pass them; the CLI passes none. */
-export type RunDeps = { cursor?: CursorCommandHost; kiro?: KiroServiceOptions; fetchImpl?: FetchLike };
+export type RunDeps = { cursor?: CursorCommandHost; activity?: ActivityHost; kiro?: KiroServiceOptions; fetchImpl?: FetchLike };
 
 export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   if(argv[0]==="run") {
@@ -824,6 +846,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   if (cmd === "kiro") return runKiroCommand(_.slice(1), flags, out);
   if (cmd === "public-sessions") return runPublicSessionsCommand(_.slice(1), flags, out);
   if (cmd === "cursor") return runCursorCommand(_.slice(1), flags, out, { connectVersion: CONNECT_VERSION, ...deps.cursor });
+  if (cmd === "antigravity" || cmd === "devin") {
+    return runActivityCommand(cmd === "antigravity" ? ANTIGRAVITY_CLIENT : DEVIN_CLIENT, _.slice(1), flags as Record<string, string | boolean>, out,
+      { connectVersion: CONNECT_VERSION, ...deps.activity });
+  }
 
   const picked = pickClient(flags);
   if (!isOnboardClient(picked)) {
@@ -843,9 +869,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       out(`Unknown option --${rogue}; refusing to continue because a misspelled scope fence could target another organization.`);
       return 1;
     }
-    const stray = client === "cursor" ? undefined : CURSOR_FLAGS.find(name => hasFlag(flags, name));
+    const activity = client === "antigravity" || client === "devin";
+    const stray = client === "cursor" ? undefined : CURSOR_FLAGS.find(name => hasFlag(flags, name) && !(activity && ACTIVITY_FLAGS.includes(name)));
     if (stray) {
-      out(`--${stray === "proxy-settings" ? "no-proxy-settings" : stray} applies only to --client cursor.`);
+      out(`--${stray === "proxy-settings" ? "no-proxy-settings" : stray} applies only to --client cursor${ACTIVITY_FLAGS.includes(stray) ? ", antigravity or devin" : ""}.`);
       return 1;
     }
   }
@@ -856,7 +883,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   }
   // Kiro and Cursor keep their stored capture choice when neither --enrich nor
   // --no-enrich is given; --no-enrich turns capture off.
-  const keepsCapture = client === "kiro" && onboarding;
+  const activityClient = client === "antigravity" || client === "devin";
+  const keepsCapture = (client === "kiro" || activityClient) && onboarding;
   if (keepsCapture && hasFlag(flags, "enrich") && typeof flags.enrich !== "boolean") {
     out("--enrich takes no value; use --enrich or --no-enrich.");
     return 1;
@@ -869,6 +897,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     verify: flags.verify !== false,
     logger: flags.json ? undefined : out,
     ...(cursorOptions ? { cursor: { ...cursorOptions, host: deps.cursor } } : {}),
+    ...(activityClient && onboarding ? { activity: { hooksOnly: flags["hooks-only"] === true, hooksManual: flags["hooks-manual"] === true,
+      host: { connectVersion: CONNECT_VERSION, ...deps.activity } } } : {}),
     ...(keepsCapture && deps.kiro ? { kiroService: deps.kiro } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   };

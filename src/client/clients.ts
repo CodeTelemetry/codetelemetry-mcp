@@ -8,6 +8,9 @@
 import fs from "node:fs";
 import {resolveKiroConfigPath, writeKiroConfig, readKiroKey, readKiroSummary} from "./kiro/config.ts";
 import { CURSOR_CONFIG_KIND, readCursorKey, readCursorSummary, resolveCursorConfigPath, writeCursorConfig } from "./cursor/config.ts";
+import { ACTIVITY_CLI, activityPaths, readActivityConfig, type ActivityClient } from "./hooks/client.ts";
+import { ANTIGRAVITY_CLIENT } from "./antigravity/client.ts";
+import { DEVIN_CLIENT } from "./devin/client.ts";
 import { resolveSettingsPath, type SettingsScope } from "./config.ts";
 import { buildEnvBlock, readSettingsSummary, writeSettings, type WriteResult } from "./settings.ts";
 import { buildOtelSection, readCodexKey, readCodexSummary, resolveCodexConfigPath, writeCodexConfig } from "./codexConfig.ts";
@@ -48,6 +51,34 @@ export const CURSOR_CAPTURE_HINT = "content.prompts sends prompt text, the reply
   "content.toolDetails sends tool commands, tool output, the error text of a failed call, file paths, the content of files read and written, and the workspace path. " +
   "identity.email sends your Cursor account email. Tool names, durations, exit codes, sizes, models and token counts are sent with every setting.";
 
+/** How Antigravity and Devin are set up: like Cursor, by the Connect command. */
+export const ACTIVITY_SETUP_HINT = (client: ActivityClient): string =>
+  `${client.label} is set up by running \`${ACTIVITY_CLI} login --client ${client.id}\` on the machine where the agent runs. ` +
+  "It installs hook entries and a background collector; the settings file alone collects nothing.";
+
+/** A descriptor for an activity-hook client: its settings are written by the install, never by this table. */
+function activityDescriptor(client: ActivityClient): ClientDescriptor {
+  const resolve = (opts: { path?: string }) => opts.path ?? activityPaths(client).config;
+  return {
+    id: client.id, label: client.label, noun: "collector settings", cliFlag: ` --client ${client.id}`,
+    resolveConfigPath: opts => resolve(opts),
+    write: () => { throw new Error(ACTIVITY_SETUP_HINT(client)); },
+    readKey: file => { try { return readActivityConfig(client, file).key; } catch { return null; } },
+    readSummary: file => {
+      const exists = fs.existsSync(file);
+      try {
+        const config = readActivityConfig(client, file);
+        return { exists, otelKeys: ["ingestEndpoint", "content", "hooksFile"], hasKey: /^cot_/.test(config.key) };
+      } catch {
+        return { exists, otelKeys: [], hasKey: false };
+      }
+    },
+    printConfig: (ingestEndpoint, enrich) => JSON.stringify({ kind: client.configKind, version: 1, enabled: true, key: "cot_<YOUR_INGEST_KEY>", ingestEndpoint,
+      stateDir: `<HOME>/.local/state/codetelemetry/${client.dirName}`, content: { prompts: enrich, toolDetails: enrich }, network: {}, node: { execPath: "<NODE>" },
+      hooksFile: client.hooksFile("<HOME>"), createdByConnect: false }, null, 2),
+  };
+}
+
 /** Claude Code's configured key: the bearer token in its OTLP headers env. */
 export function readClaudeKey(settingsPath: string): string | null {
   if (!fs.existsSync(settingsPath)) return null;
@@ -85,6 +116,8 @@ export const CLIENTS: Readonly<Record<OnboardClient, ClientDescriptor>> = Object
       identity: { email: identity }, network: {}, node: { execPath: "<NODE>" }, hooksFile: "<HOME>/.cursor/hooks.json", createdByConnect: false,
     }, null, 2),
   },
+  antigravity: activityDescriptor(ANTIGRAVITY_CLIENT),
+  devin: activityDescriptor(DEVIN_CLIENT),
   claude: {
     id: "claude",
     label: "Claude Code",

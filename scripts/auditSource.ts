@@ -27,6 +27,11 @@ export function auditSource(root: string): string[] {
     if (file.startsWith("src/client/cursor/") && /user_prompt|api_request|tool_result|cache_creation_tokens|usage_scope|cursor[.]outcome/.test(content)) {
       problems.push(`${file}: product interpretation belongs to private ingestion`);
     }
+    // The same for the activity-hook clients and the collector they share.
+    if (/^src\/client\/(antigravity|devin|hooks)\//.test(file) &&
+      /user_prompt|api_request|tool_result|cache_creation_tokens|(antigravity|devin)[.](outcome|surface|exit_code|step_index)/.test(content)) {
+      problems.push(`${file}: product interpretation belongs to private ingestion`);
+    }
     const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
     const check = (specifier: string) => {
       if (specifier.startsWith("node:") || specifier.startsWith("@modelcontextprotocol/sdk/")) return;
