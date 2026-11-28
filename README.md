@@ -18,6 +18,7 @@ depend on the MCP sizing release:
 npx -y @codetelemetry/connect login
 # Add --codex when configuring OpenAI Codex.
 # Add --client cursor for Cursor: see "Cursor" below.
+# Add --client antigravity or --client devin: see "Antigravity and Devin" below.
 ```
 
 ## Install (Claude Code)
@@ -309,6 +310,38 @@ apart from removing its own entries.
 The MCP tools do not install any of this: `onboard` and `write_local_config` with
 `client: "cursor"` return the command above for the user to run, and `status` with
 `client: "cursor"` reads the settings afterwards.
+
+## Antigravity and Devin
+
+Neither agent has OpenTelemetry settings to write. As for Cursor, Connect installs
+hook entries, a hook program and a background collector:
+
+```bash
+npx -y @codetelemetry/connect login --client antigravity
+npx -y @codetelemetry/connect login --client devin
+```
+
+- **Antigravity**: one named entry, `codetelemetry`, in `~/.gemini/config/hooks.json`,
+  which the Antigravity App, IDE and CLI share (`PostToolUse` and `Stop`). The hook
+  reads the end of the conversation's transcript: each prompt is one transcript step,
+  so the same text sent twice counts twice, and a command's outcome is the exit code
+  its own step records.
+- **Devin**: entries under `hooks` in `~/.config/devin/config.json`, which Devin CLI
+  and Devin Desktop share (`UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`).
+  A shell command's outcome is the exit code Devin appends to its output, and a call
+  that reports no result is recorded as a call without one.
+- **Devin Cloud** runs the same hook program from the CodeTelemetry Devin plugin
+  (`codetelemetry-connect devin plugin build <dir>` writes it). It reads the ingest key
+  from a Devin Secret through the plugin entry's `env`, delivers while the session runs,
+  and records nothing on a machine where `login --client devin` installed the local
+  collector, so each session is sent once.
+
+Every session records its surface: App, IDE or CLI for Antigravity; CLI, Desktop or
+Cloud for Devin. A new install sends prompt text, tool commands, tool output and error
+text; `--no-enrich` keeps tool names, outcomes, exit codes and sizes only. Token counts
+and cost are not part of either agent's hooks. `antigravity|devin status`, `disable`,
+`enable`, `uninstall [--purge]`, `retry-rejected` and `collect [--once]` work as their
+`cursor` counterparts, and so do `--hooks-only` and `--hooks-manual`.
 
 ## Tools
 
