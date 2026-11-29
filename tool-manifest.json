@@ -1,7 +1,7 @@
 {
   "serverName": "codetelemetry",
   "serverVersion": "0.11.0",
-  "registryHash": "b1e83e670d3f112797f868042018528126751ac9a97ffd342d9d1a3d7ad39b61",
+  "registryHash": "a2009a8d931672657580d184b58e2c9473c177cb6aebc1c74d9cfda4357800e9",
   "toolCount": 41,
   "tools": [
     {
@@ -346,7 +346,7 @@
     {
       "name": "write_local_config",
       "title": "Write local OTEL config (Claude Code, Codex or pi)",
-      "description": "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns the path and the KEYS written (never values). Cursor is not set up here: `client: \"cursor\"` returns the command the user runs instead.",
+      "description": "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns the path and the KEYS written (never values). Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -357,9 +357,11 @@
               "codex",
               "pi",
               "kiro",
-              "cursor"
+              "cursor",
+              "antigravity",
+              "devin"
             ],
-            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings)."
+            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`."
           },
           "scope": {
             "type": "string",
@@ -415,7 +417,7 @@
     {
       "name": "onboard",
       "title": "Onboard (one shot)",
-      "description": "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor is not set up here: `client: \"cursor\"` returns the command the user runs instead.",
+      "description": "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -430,9 +432,11 @@
               "codex",
               "pi",
               "kiro",
-              "cursor"
+              "cursor",
+              "antigravity",
+              "devin"
             ],
-            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings)."
+            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`."
           },
           "scope": {
             "type": "string",
@@ -478,9 +482,11 @@
               "codex",
               "pi",
               "kiro",
-              "cursor"
+              "cursor",
+              "antigravity",
+              "devin"
             ],
-            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings)."
+            "description": "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`."
           },
           "scope": {
             "type": "string",
@@ -539,7 +545,9 @@
               "claude",
               "codex",
               "kiro",
-              "cursor"
+              "cursor",
+              "antigravity",
+              "devin"
             ],
             "description": "Assistant filter (default all)."
           },
@@ -1319,9 +1327,11 @@
               "codex",
               "pi",
               "kiro",
-              "cursor"
+              "cursor",
+              "antigravity",
+              "devin"
             ],
-            "description": "Which coding assistant produced the plan (claude, codex, pi, kiro or cursor). Recorded as context; does not change the estimate."
+            "description": "Which coding assistant produced the plan (claude, codex, pi, kiro, cursor, antigravity or devin). Recorded as context; does not change the estimate."
           },
           "model": {
             "type": "string",

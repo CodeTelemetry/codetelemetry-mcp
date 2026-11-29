@@ -5,7 +5,7 @@ The Connect CLI and programmatic client are maintained in the public
 This package builds directly from the shared public client source, with no runtime
 dependency on the MCP server or its SDK.
 
-Run `npx -y @codetelemetry/connect --help`. Kiro and Cursor collection require Node 24.
+Run `npx -y @codetelemetry/connect --help`. Kiro, Cursor, Antigravity and Devin collection require Node 24.
 New `bootstrap` workspace setups enable prompt and tool-content capture by default;
 use `--no-enrich` to opt out. Saved choices survive resumption. Personal onboarding
 and repository-observation defaults are unchanged. See the repository README for
@@ -59,3 +59,13 @@ removes the hooks, the hook program, the launchers and the service and lists eve
 path it left; `cursor uninstall --purge` also deletes the settings, the stored key
 and unsent records. The repository README covers proxies, hosts without a service
 manager, and a `hooks.json` that must be edited by hand.
+
+## Antigravity and Devin
+
+`login --client antigravity` adds one named entry to `~/.gemini/config/hooks.json`
+(the Antigravity App, IDE and CLI share it); `login --client devin` adds entries to
+`~/.config/devin/config.json` (Devin CLI and Desktop share it). Your other hooks are
+kept. Each installs a hook program and a background collector, as for Cursor, and
+each session records its surface. Devin Cloud uses the CodeTelemetry Devin plugin
+(`devin plugin build <dir>`). `antigravity|devin status`, `disable`, `enable`,
+`uninstall [--purge]`, `retry-rejected` and `collect [--once]` work as for Cursor.

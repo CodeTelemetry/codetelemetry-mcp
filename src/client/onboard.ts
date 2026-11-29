@@ -18,6 +18,9 @@ import { keyHash, mask, assertKey } from "./keys.ts";
 import { enableKiroService, type KiroServiceOptions } from "./kiro/service.ts";
 import { cursorPreflight, type CursorHost } from "./cursor/preflight.ts";
 import { installCursor, type CursorInstallResult } from "./cursor/command.ts";
+import { activityPreflight, installActivityClient, type ActivityClient, type ActivityHost, type ActivityInstallResult } from "./hooks/client.ts";
+import { ANTIGRAVITY_CLIENT } from "./antigravity/client.ts";
+import { DEVIN_CLIENT } from "./devin/client.ts";
 import type { OnboardClient } from "./assistants.ts";
 
 export type OnboardStep = { name: string; ok: boolean; detail: string };
@@ -31,6 +34,8 @@ export type OnboardResult = {
   steps: OnboardStep[];
   /** Cursor only: what was installed where, the hook and service state, and the capture mode. */
   cursor?: Pick<CursorInstallResult, "installed" | "hooks" | "service" | "capture" | "advice">;
+  /** Antigravity and Devin: the hook and service state, and the capture mode. */
+  activity?: Pick<ActivityInstallResult, "hooks" | "service" | "capture" | "advice">;
 };
 
 export type { OnboardClient };
@@ -58,6 +63,8 @@ export type OnboardOptions = {
    *  choice (on for a first install). `hooksOnly` installs no service, `hooksManual` leaves hooks.json
    *  unedited, `clearNetwork` forgets recorded proxy settings. */
   cursor?: { identity?: boolean; hooksOnly?: boolean; hooksManual?: boolean; clearNetwork?: boolean; host?: CursorHost };
+  /** Antigravity and Devin: no service (`hooksOnly`), no hook-file edit (`hooksManual`), and the machine to install on. */
+  activity?: { hooksOnly?: boolean; hooksManual?: boolean; host?: ActivityHost };
   /** Receives human-facing, already-masked progress lines. */
   logger?: (msg: string) => void;
 };
@@ -75,6 +82,10 @@ export async function onboard(opts: OnboardOptions): Promise<OnboardResult> {
     ingestEndpoint: resolveEndpoints({ ingestEndpoint: opts.endpoints?.ingestEndpoint }).ingestEndpoint,
     host: opts.cursor?.host,
   }) : null;
+  const activityClient: ActivityClient | null = client.id === "antigravity" ? ANTIGRAVITY_CLIENT : client.id === "devin" ? DEVIN_CLIENT : null;
+  if (activityClient && opts.settings?.scope === "project") throw new Error(`${activityClient.label} hooks are installed per user; project scope is not supported.`);
+  const activityPlan = activityClient ? activityPreflight(activityClient, { configPath: opts.settings?.path, hooksOnly: opts.activity?.hooksOnly,
+    hooksManual: opts.activity?.hooksManual, host: opts.activity?.host }) : null;
 
   // 1. Acquire the key (paste or device flow). Plaintext stays in this function.
   let apiKey: string;
@@ -132,7 +143,12 @@ export async function onboard(opts: OnboardOptions): Promise<OnboardResult> {
   // the ingest endpoint whether it serves Cursor records before it stores the key.
   let settings: WriteResult;
   let cursor: CursorInstallResult | null = null;
-  if (cursorPlan) {
+  let activity: ActivityInstallResult | null = null;
+  if (activityClient && activityPlan) {
+    activity = await installActivityClient(activityClient, activityPlan, { key: apiKey, ingestEndpoint: endpoints.ingestEndpoint, enrich: opts.settings?.enrich, log });
+    settings = { path: activityPlan.configPath, wrote: ["ingestEndpoint", "content", "hooksFile"], backupPath: null, created: activityPlan.prior === null };
+    steps.push(...activity.steps);
+  } else if (cursorPlan) {
     cursor = await installCursor(cursorPlan, {
       key: apiKey,
       ingestEndpoint: endpoints.ingestEndpoint,
@@ -217,10 +233,12 @@ export async function onboard(opts: OnboardOptions): Promise<OnboardResult> {
 
   // What was installed, where, the capture mode and how to remove it.
   if (cursor) for (const line of cursor.summary) log(line);
+  if (activity) for (const line of activity.summary) log(line);
 
   const ok = steps.every((s) => s.ok);
   return {
     ok, key: { masked: mask(apiKey), keyHash: keyHash(apiKey) }, settings, test, verify, steps,
     ...(cursor ? { cursor: { installed: cursor.installed, hooks: cursor.hooks, service: cursor.service, capture: cursor.capture, advice: cursor.advice } } : {}),
+    ...(activity ? { activity: { hooks: activity.hooks, service: activity.service, capture: activity.capture, advice: activity.advice } } : {}),
   };
 }

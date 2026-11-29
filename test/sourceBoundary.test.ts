@@ -24,6 +24,15 @@ test("public runtime fails closed on new files, external imports and symlinks", 
     assert.ok(auditSource(root).some(problem => problem === "src/client/cursor/records.ts: product interpretation belongs to private ingestion"), interpreted);
     fs.writeFileSync(cursor, cursorOriginal);
   }
+  // So do the Antigravity and Devin collectors and the collector they share.
+  for (const relative of ["src/client/antigravity/source.ts", "src/client/devin/source.ts", "src/client/hooks/collector.ts"]) {
+    const file = path.join(root, relative), saved = fs.readFileSync(file, "utf8");
+    for (const interpreted of ["tool_result", "user_prompt", "devin.outcome", "antigravity.surface"]) {
+      fs.appendFileSync(file, `\nconst forbiddenMapping = "${interpreted}";\n`);
+      assert.ok(auditSource(root).some(problem => problem === `${relative}: product interpretation belongs to private ingestion`), `${relative} ${interpreted}`);
+      fs.writeFileSync(file, saved);
+    }
+  }
   fs.appendFileSync(kiro, '\nconst allowedOutsideCursor = "tool_result";\n');
   assert.deepEqual(auditSource(root), [], "the Cursor rule applies to the Cursor collector only");
   fs.writeFileSync(kiro, original);

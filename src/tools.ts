@@ -146,7 +146,7 @@ const CLIENT_PROP = {
   type: "string",
   enum: [...ONBOARD_CLIENTS],
   description:
-    "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings).",
+    "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`.",
 };
 
 /** Cursor is installed by the Connect command, never by a tool call: the
@@ -157,6 +157,16 @@ const CURSOR_USE_CONNECT = {
   message:
     "This tool does not set up Cursor. Ask the user to run `npx -y @codetelemetry/connect login --client cursor` in a terminal on the machine where the Cursor workspace lives (with Remote-SSH, WSL or a Dev Container that is the remote host, not the laptop). The command opens a browser to approve, adds eight hook entries to ~/.cursor/hooks.json, keeping the user's other hooks, and starts a background collector. A new install sends prompt text, the reply and reasoning of each turn, tool commands, tool output, file paths, the content of files read and written, the workspace path and the user's Cursor account email; --no-enrich turns everything but the email off and --no-identity turns the email off. An existing install keeps its stored choices unless a flag is passed. Requires Node.js 24 or newer on Linux or macOS. Afterwards, status with client \"cursor\" shows whether its settings are in place.",
 };
+
+/** Antigravity and Devin are installed the same way: hooks and a background service, by the user's own command. */
+const activityUseConnect = (client: "antigravity" | "devin") => ({
+  ok: false as const,
+  error: "use_connect_cli",
+  message: `This tool does not set up ${client === "antigravity" ? "Antigravity" : "Devin"}. Ask the user to run \`npx -y @codetelemetry/connect login --client ${client}\` in a terminal on the machine where the agent runs. ` +
+    `The command opens a browser to approve, adds CodeTelemetry hook entries to ${client === "antigravity" ? "~/.gemini/config/hooks.json (the App, IDE and CLI share it)" : "~/.config/devin/config.json (the CLI and Desktop share it)"}, keeping the user's other hooks, and starts a background collector. ` +
+    "A new install sends prompt text, tool commands, tool output and error text; --no-enrich keeps tool names, outcomes, exit codes and sizes only. Requires Node.js 24 or newer on Linux or macOS." +
+    (client === "devin" ? " Devin Cloud sessions use the CodeTelemetry Devin plugin instead." : ""),
+});
 
 const pickClient = (args: Record<string, unknown>): OnboardClient => (isOnboardClient(args.client) ? args.client : "claude");
 
@@ -927,7 +937,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "write_local_config",
     title: "Write local OTEL config (Claude Code, Codex or pi)",
-    description: "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns the path and the KEYS written (never values). Cursor is not set up here: `client: \"cursor\"` returns the command the user runs instead.",
+    description: "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns the path and the KEYS written (never values). Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
     inputSchema: obj({
       client: CLIENT_PROP,
       scope: { type: "string", enum: ["user", "project"], description: "Claude only: user → ~/.claude/settings.json (default); project → ./.claude/settings.json." },
@@ -940,6 +950,7 @@ export const TOOLS: ToolDef[] = [
       if (invalidOptIn) return { ok: false, error: "bad_input", message: `${invalidOptIn} must be a boolean.` };
       const client = pickClient(args);
       if (client === "cursor") return CURSOR_USE_CONNECT;
+      if (client === "antigravity" || client === "devin") return activityUseConnect(client);
       if (!ctx.session.hasKey()) return NO_KEY;
       const requested = requestedConfigPath(client, args);
       if (!requested.ok) return { ok: false, error: "bad_input", message: requested.message };
@@ -990,7 +1001,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "onboard",
     title: "Onboard (one shot)",
-    description: "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor is not set up here: `client: \"cursor\"` returns the command the user runs instead.",
+    description: "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
     inputSchema: obj({
       key: { type: "string", description: "A cot_… ingest key (optional if already authenticated)." },
       client: CLIENT_PROP,
@@ -1006,6 +1017,7 @@ export const TOOLS: ToolDef[] = [
       const client = pickClient(args);
       // Installing hooks and a background service is the user's own command to run.
       if (client === "cursor") return CURSOR_USE_CONNECT;
+      if (client === "antigravity" || client === "devin") return activityUseConnect(client);
       const requested = requestedConfigPath(client, args);
       if (!requested.ok) return { ok: false, error: "bad_input", message: requested.message };
       if (typeof args.key === "string" && args.key) {
@@ -1684,7 +1696,7 @@ export const TOOLS: ToolDef[] = [
       title: { type: "string", maxLength: 300, description: "Optional plan title, used as the leading line of the sized text." },
       repo: { type: "string", maxLength: 200, description: "Repo the work will land in, when known. Selects that repo's calibrated ladder if one exists." },
       project: { type: "string", maxLength: 200, description: "Optional project/product grouping. Recorded as context; does not change the estimate." },
-      provider: { type: "string", enum: [...PLAN_PROVIDERS], description: "Which coding assistant produced the plan (claude, codex, pi, kiro or cursor). Recorded as context; does not change the estimate." },
+      provider: { type: "string", enum: [...PLAN_PROVIDERS], description: "Which coding assistant produced the plan (claude, codex, pi, kiro, cursor, antigravity or devin). Recorded as context; does not change the estimate." },
       model: { type: "string", maxLength: 120, description: "Model id the caller knows produced the plan. Recorded as context; does not change the estimate." },
       lookbackDays: { type: "integer", minimum: 1, maximum: 365, description: "History window to size against (default 90 days)." },
       limit: { type: "integer", minimum: 1, maximum: 5000, description: "Maximum historical sessions to load (default 1000)." },

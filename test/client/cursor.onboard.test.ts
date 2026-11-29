@@ -1077,8 +1077,8 @@ test("the cursor subcommands validate their own options", async t => {
 });
 
 test("the client twins, the descriptor, the help text and the versions agree", async () => {
-  assert.deepEqual([...ONBOARD_CLIENTS], ["claude", "codex", "pi", "kiro", "cursor"]);
-  assert.deepEqual([...SESSION_FILTER_ASSISTANTS], ["claude", "codex", "kiro", "cursor"]);
+  assert.deepEqual([...ONBOARD_CLIENTS], ["claude", "codex", "pi", "kiro", "cursor", "antigravity", "devin"]);
+  assert.deepEqual([...SESSION_FILTER_ASSISTANTS], ["claude", "codex", "kiro", "cursor", "antigravity", "devin"]);
   const descriptor = resolveClient("cursor");
   assert.deepEqual([descriptor.id, descriptor.label, descriptor.noun, descriptor.cliFlag], ["cursor", "Cursor", "collector settings", " --client cursor"]);
   assert.ok(descriptor.resolveConfigPath({}).endsWith(path.join(".config", "codetelemetry", "cursor-hooks-v1.json")));
@@ -1144,7 +1144,7 @@ test("the client twins, the descriptor, the help text and the versions agree", a
   for (const flag of ["--no-enrich / --enrich", "--no-identity / --identity", "--hooks-only", "--hooks-manual", "--no-proxy-settings", "cursor uninstall --purge"]) assert.ok(output.includes(flag), flag);
   assert.match(output, /"kind": "codetelemetry-cursor-hooks-v1"/);
   assert.match(output, /Cursor is set up by running `npx -y @codetelemetry\/connect login --client cursor`/);
-  assert.match(output, /--client must be one of claude, codex, pi, kiro, cursor\./);
+  assert.match(output, /--client must be one of claude, codex, pi, kiro, cursor, antigravity, devin\./);
   assert.match(output, /Cursor sessions are collected by its hooks as they happen; history import does not support this source\./);
   assert.ok(!/[^\x00-\x7f]/.test(output.slice(output.indexOf("Cursor (--client cursor):"), output.indexOf('"kind"'))), "the Cursor help is plain ASCII");
 });
@@ -1156,12 +1156,12 @@ test("the MCP tools list cursor, refuse to install it, and tell the model which 
     fetchImpl: () => { throw new Error("no request may be made"); } };
   const schema = (name: string) => TOOLS.find(tool => tool.name === name)!.inputSchema as any;
   for (const name of ["write_local_config", "onboard", "status"]) {
-    assert.deepEqual(schema(name).properties.client.enum, ["claude", "codex", "pi", "kiro", "cursor"], name);
+    assert.deepEqual(schema(name).properties.client.enum, ["claude", "codex", "pi", "kiro", "cursor", "antigravity", "devin"], name);
     assert.match(schema(name).properties.client.description, /cursor is not configured by these tools[^]*npx -y @codetelemetry\/connect login --client cursor/);
     assert.match(schema(name).properties.path.description, /with client "cursor" a cursor-hooks-v1\.json inside \.config\/codetelemetry/);
   }
-  assert.deepEqual(schema("search_sessions").properties.assistant.enum, ["all", "claude", "codex", "kiro", "cursor"]);
-  assert.deepEqual(schema("estimate_plan").properties.provider.enum, ["claude", "codex", "pi", "kiro", "cursor"]);
+  assert.deepEqual(schema("search_sessions").properties.assistant.enum, ["all", "claude", "codex", "kiro", "cursor", "antigravity", "devin"]);
+  assert.deepEqual(schema("estimate_plan").properties.provider.enum, ["claude", "codex", "pi", "kiro", "cursor", "antigravity", "devin"]);
 
   for (const [name, args] of [["onboard", { client: "cursor", key: KEY }], ["onboard", { client: "cursor" }], ["write_local_config", { client: "cursor" }],
     ["onboard", { client: "cursor", path: "/etc/passwd" }]] as const) {
