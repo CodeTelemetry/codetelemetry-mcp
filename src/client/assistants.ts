@@ -18,4 +18,4 @@ export function isOnboardClient(value: unknown): value is OnboardClient {
 
 /** Assistants a session search can be filtered to. Twin of the registry's
  *  SESSION_FILTER_ASSISTANT_IDS. */
-export const SESSION_FILTER_ASSISTANTS = ["claude", "codex", "kiro", "cursor", "antigravity", "devin"] as const;
+export const SESSION_FILTER_ASSISTANTS = ["claude", "codex", "kiro", "cursor", "antigravity", "devin", "omp"] as const;
