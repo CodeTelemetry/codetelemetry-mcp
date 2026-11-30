@@ -37,9 +37,11 @@ function startMock(): Promise<{ base: string; seen: Seen[]; close: () => Promise
         if (req.method === "GET" && url.startsWith("/api/public/sessions/")) return json(404, { error: "public_session_not_found", message: "No public session has this id." });
         if (req.method === "POST" && url.startsWith("/api/agent/")) {
           if (req.headers.authorization !== `Bearer ${KEY}`) return json(401, { error: "invalid or revoked key" });
-          if (url === "/api/agent/publish-session") return json(200, { ok: true, publicId: PUBLIC_ID, url: `https://codetelemetry.com/api/public/sessions/${PUBLIC_ID}` });
+          if (url === "/api/agent/publish-session") return json(200, { ok: true, publicId: PUBLIC_ID, url: `https://codetelemetry.com/api/public/sessions/${PUBLIC_ID}`,
+            pageUrl: `https://codetelemetry.com/public/sessions/${PUBLIC_ID}`,
+            pullRequests: [{ url: "https://github.com/example/repo/pull/3", ref: "example/repo#3", source: "gate", checks: [{ at: "2026-11-22T12:00:00Z", headSha: "abcdef1", result: "success", score: 90, threshold: 70 }] }] });
           if (url === "/api/agent/unpublish-session") return json(200, { ok: true, unpublished: true, publicId: PUBLIC_ID });
-          if (url === "/api/agent/published-sessions") return json(200, { ok: true, publications: [{ publicId: PUBLIC_ID }] });
+          if (url === "/api/agent/published-sessions") return json(200, { ok: true, publications: [{ publicId: PUBLIC_ID, sessionId: "s1", service: "claude-code", publishedAt: "2026-11-22T12:00:00Z", pageUrl: `https://codetelemetry.com/public/sessions/${PUBLIC_ID}` }] });
         }
         res.writeHead(404).end();
       });
@@ -113,5 +115,43 @@ test("connect public-sessions reads without credentials and prints terminal-safe
     await assert.rejects(runPublicSessionsCommand(["events", "s-4f9c"], { "api-base": m.base, limit: "-1" }, out), /non-negative integer/);
     await assert.rejects(runPublicSessionsCommand(["show"], { "api-base": m.base }, out), /show <id>/);
     assert.ok(m.seen.every((request) => request.auth === ""));
+  } finally { await m.close(); }
+});
+
+test("connect public-sessions publishes only with the acknowledgement and a key from the environment", async () => {
+  const m = await startMock();
+  const lines: string[] = [];
+  const out = (line: string) => { lines.push(line); };
+  const env = { CODETELEMETRY_INGEST_KEY: KEY };
+  const run = (args: string[], flags: Record<string, string | boolean>, withEnv: Record<string, string | undefined> = env) =>
+    runPublicSessionsCommand(args, { "api-base": m.base, ...flags }, out, undefined, withEnv);
+  try {
+    assert.equal(await run(["publish", "s1"], {}), 1);
+    assert.match(lines[0], /Nothing was published/);
+    assert.equal(m.seen.length, 0, "nothing is sent without the acknowledgement");
+    lines.length = 0;
+    assert.equal(await run(["publish", "s1"], { "acknowledge-public": true }, {}), 1);
+    assert.match(lines[0], /Set CODETELEMETRY_INGEST_KEY/);
+    assert.equal(m.seen.length, 0, "nothing is sent without a key");
+    lines.length = 0;
+    assert.equal(await run(["publish", "s1"], { "acknowledge-public": true, service: "claude-code" }), 0);
+    assert.deepEqual(JSON.parse(m.seen.at(-1)!.body), { sessionId: "s1", service: "claude-code", acknowledgePublic: true });
+    assert.equal(m.seen.at(-1)!.auth, `Bearer ${KEY}`);
+    assert.match(lines[0], new RegExp(`^Public: https://codetelemetry.com/public/sessions/${PUBLIC_ID}$`));
+    assert.match(lines.join("\n"), /pull request: example\/repo#3 · gate success/);
+    lines.length = 0;
+    assert.equal(await run(["mine"], {}), 0);
+    assert.match(lines.join("\n"), /s1 · claude-code/);
+    assert.match(lines.at(-1)!, /^1 public session\.$/);
+    lines.length = 0;
+    assert.equal(await run(["unpublish", PUBLIC_ID], {}), 0);
+    assert.match(lines[0], /No longer public/);
+    lines.length = 0;
+    assert.equal(await run(["mine"], {}, { CODETELEMETRY_INGEST_KEY: "cot_" + "revokedrevokedrevokedrevoked01" }), 1);
+    assert.match(lines[0], /invalid or revoked/);
+    await assert.rejects(run(["unpublish", "s1"], {}), /unpublish <pub_/);
+    await assert.rejects(run(["publish", "s1"], { key: KEY }), /Unknown public-sessions publish option --key/);
+    await assert.rejects(run(["mine"], { "acknowledge-public": true }), /Unknown public-sessions mine option/);
+    assert.ok(!lines.join("\n").includes(KEY), "the key is never printed");
   } finally { await m.close(); }
 });

@@ -402,6 +402,17 @@ npx -y @codetelemetry/connect public-sessions list
 npx -y @codetelemetry/connect public-sessions events s-4f9c --limit 10
 ```
 
+To make one of your own sessions public, with your ingest key in
+`CODETELEMETRY_INGEST_KEY`:
+
+```bash
+npx -y @codetelemetry/connect public-sessions publish <session id> --acknowledge-public
+```
+
+It prints the link to share and the pull requests the session carries.
+`public-sessions mine` lists what you published, and
+`public-sessions unpublish <pub_… id>` takes one back.
+
 A `pub_…` id an owner shared works in place of a sample id. Without any client,
 any MCP host can connect to `https://codetelemetry.com/public-mcp` (Streamable
 HTTP, no sign-in); it serves the same three read tools. Publishing, what becomes
