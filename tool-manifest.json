@@ -1,7 +1,7 @@
 {
   "serverName": "codetelemetry",
-  "serverVersion": "0.12.0",
-  "registryHash": "a2009a8d931672657580d184b58e2c9473c177cb6aebc1c74d9cfda4357800e9",
+  "serverVersion": "0.12.1",
+  "registryHash": "1298ae51ddf1034b0cd3a21402700ff2b903edbdd9736b78f62d5854be2c2984",
   "toolCount": 41,
   "tools": [
     {
@@ -547,7 +547,8 @@
               "kiro",
               "cursor",
               "antigravity",
-              "devin"
+              "devin",
+              "omp"
             ],
             "description": "Assistant filter (default all)."
           },
