@@ -1,0 +1,13 @@
+{
+  "name": "codetelemetry",
+  "version": "0.8.0",
+  "description": "Records Devin prompts and tool outcomes in CodeTelemetry: sessions, timelines and Graders for Devin Cloud.",
+  "homepage": "https://codetelemetry.com/docs/onboarding/devin-cloud",
+  "repository": "https://github.com/CodeTelemetry/codetelemetry-mcp",
+  "license": "MIT",
+  "platforms": [
+    "cloud",
+    "local"
+  ],
+  "skills": []
+}
