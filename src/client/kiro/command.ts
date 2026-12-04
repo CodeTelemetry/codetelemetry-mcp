@@ -33,7 +33,7 @@ export async function runKiroCommand(args: string[], flags: Flags, out: (line: s
     if(health && raw) {health.status=["idle","pending","ok","retry","auth","budget","rejected","retry_horizon_exhausted","clock_rollback","capacity"].includes(String(raw.status)) ? raw.status : "unknown";health.pending=raw.pending===true;}
     let running=false;
     if(raw?.running===true && health && Number(health.pid)>0 && Date.now()-Number(health.lastTickAt)>=0 && Date.now()-Number(health.lastTickAt)<30000) {try {process.kill(Number(health.pid),0);running=true;} catch {}}
-    const value = {running,enabled: config.enabled, capture: config.content.prompts || config.content.toolDetails ? "content opt-in" : "metadata-only", health};
+    const value = {running,enabled: config.enabled, capture: config.content.prompts || config.content.toolDetails ? "content enabled" : "metadata-only", health};
     out(JSON.stringify(value, null, flags.json ? undefined : 2)); return 0;
   }
   if (Number(process.versions.node.split(".")[0]) < 24) {out("Kiro collection requires Node 24 or newer.");return 1;}

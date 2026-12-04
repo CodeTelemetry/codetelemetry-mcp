@@ -573,21 +573,31 @@ endpoint the new server issues with its key. Existing config is preserved, backe
 up before a change, and the resulting file is made owner-readable only where the
 platform supports it.
 
-Two higher-sensitivity features are off by default and require separate boolean
-opt-ins:
+A new connection turns on every telemetry variable the client supports. For
+Claude Code that is the base exporter plus traces
+(`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`, `OTEL_TRACES_EXPORTER`), the session id
+on metric points (`OTEL_METRICS_INCLUDE_SESSION_ID`), the checkout's GitHub
+origin on logs and metric points (`OTEL_METRICS_INCLUDE_REPOSITORY`, Claude Code
+2.1.269 and later), and the four content flags: prompt text, tool details, tool
+content and raw API request/response bodies (`OTEL_LOG_USER_PROMPTS`,
+`OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_RAW_API_BODIES`).
+Codex captures prompt text (`log_user_prompt = true`) and exports logs, traces
+and metrics. Content can include source code, shell commands, file contents,
+secrets, or other sensitive data.
 
-- `enrich: true` enables content telemetry. For Claude Code this uploads prompt
-  text, tool details and content, and raw API request/response bodies. For Codex
-  it uploads prompt text. Those fields can contain source code, shell commands,
-  file contents, secrets, or other sensitive data.
+- `enrich: false` (`--no-enrich`) turns the content flags off. `enrich: true`
+  turns them on. Omitted, a new connection captures content and an existing one
+  keeps the content choice already in its config; traces, session ids and the
+  repository origin are added either way.
 - `repositoryObservation: true` installs local lifecycle/tool hooks. When a
   session starts or resumes, or its repository/workspace changes, the hook sends
   the absolute repository root and working-directory paths, repository name, a
   hashed repository id, session id, and hook event to CodeTelemetry. The hook
   keeps a bounded local hash-only cache to avoid duplicate observations.
 
-These options are independent: opting into repository observation does not turn
-on prompt/body telemetry, and `enrich` does not install repository hooks. A later
+Repository observation is a separate opt-in, off by default. It is independent
+of content capture: opting into repository observation does not turn on
+prompt/body telemetry, and `enrich` does not install repository hooks. A later
 run with `repositoryObservation` omitted or false removes only CodeTelemetry's
 managed hook entries and helper/state files; unrelated user hooks are preserved.
 
@@ -879,14 +889,21 @@ authorization, analytics, dispatch policy and production operations are maintain
 separately and are not included in either package.
 
 Run the Connect CLI with `npx -p @codetelemetry/mcp codetelemetry-connect --help`.
+Fresh Claude Code, Codex, pi, and Kiro connections turn on every supported
+telemetry variable, prompt and tool content included (pi uses `captureContent:
+"full"`). Use `--no-enrich` in Connect or `enrich: false` in MCP onboarding to
+turn off configurable content capture. Rerunning setup without either choice
+preserves the previous content setting and adds any telemetry variable the
+client did not have yet.
+
 Kiro uses `codetelemetry-connect login --client kiro` and requires Node 24.
 `kiro status`, `kiro disable`, and `kiro uninstall` inspect or stop its owned service.
-Kiro reads local V3 transcripts with prompt/tool content disabled by default;
-`--enrich` explicitly opts into those fields. Linux/macOS support an owned user
-service; Windows uses foreground `kiro collect`. Configuration lives separately
+Kiro reads prompt text and supported tool arguments from local V3 transcripts on
+fresh setups; `--no-enrich` turns both off. Linux/macOS support an owned
+user service; Windows uses foreground `kiro collect`. Configuration lives separately
 from Kiro itself. Checkpoints and owned runtime files survive service removal.
 
-With `--enrich`, Kiro sends prompt text and the arguments of shell, read, write and
+With content capture on, Kiro sends prompt text and the arguments of shell, read, write and
 replace calls. Credential scrubbing is best effort and uses the same rules as the
 Cursor collector: text in a known credential shape (key blocks, bearer and
 authorization values with their scheme word, assignments to secret-named variables,
@@ -898,7 +915,7 @@ argument (`curl -u name:password`, an authenticating `-H` header, `mysql -p...`,
 cannot tell a password from another use of the same option, so harmless commands
 such as `psql -p 5432` or `zip -p` are withheld too; the call is still reported
 with its tool name and result. A secret in a shape the patterns do not know is
-sent as typed, so leave `--enrich` off where prompts or commands may carry secrets.
+sent as typed, so use `--no-enrich` where prompts or commands may carry secrets.
 
 `login --client kiro --no-enrich` turns capture off again; with neither flag the
 stored choice is kept. A login that changes the choice, in either direction, says
