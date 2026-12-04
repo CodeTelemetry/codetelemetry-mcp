@@ -17,7 +17,7 @@
 //    metrics carry no session id and its logs are session start/end markers;
 //    the spans are the whole product surface (schema/112 derives rows from them);
 //  - `captureContent`: "metadata_only" (pi-otel's default) | "no_tool_content" |
-//    "full". New setups capture conversation text with "no_tool_content";
+//    "full". New setups capture everything with "full";
 //  - the explicit port satisfies pi's `/otel` doctor probe, which refuses to
 //    assume a default port.
 
@@ -57,7 +57,7 @@ function piExporter(key: string, ingestEndpoint: string): Record<string, unknown
 
 /** The traces-only exporter block for a new pi-otel connection. */
 export function buildPiOtelBlock(key: string, ingestEndpoint: string, enrich?: boolean): Record<string, unknown> {
-  const captureContent: PiContent = enrich === undefined ? "no_tool_content" : enrich ? "full" : "metadata_only";
+  const captureContent: PiContent = enrich === false ? "metadata_only" : "full";
   return { ...piExporter(key, ingestEndpoint), captureContent };
 }
 

@@ -49,12 +49,12 @@ function persistConfig(file: string, config: KiroConfig): void {
   try {fs.renameSync(temporary, file);} catch {fs.unlinkSync(temporary); throw new Error("Kiro collector config commit failed");}
 }
 export function kiroContentPolicy(enrich?: boolean): ContentPolicy {
-  return {prompts: enrich ?? true, toolDetails: enrich ?? false};
+  return {prompts: enrich ?? true, toolDetails: enrich ?? true};
 }
 
 /** `enrich` has three states: true turns prompt and tool-detail capture on,
  * false turns it off for records framed from then on, and undefined keeps the
- * stored choice (prompt text only for a new config). */
+ * stored choice (prompts and tool details for a new config). */
 export function writeKiroConfig(opts: {key: string; ingestEndpoint: string; configPath: string; enrich?: boolean; backup?: boolean}): WriteResult {
   const file = resolveKiroConfigPath({path: opts.configPath});
   const exists = fs.existsSync(file), prior = exists ? readKiroConfig(file) : null;

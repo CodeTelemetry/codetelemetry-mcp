@@ -43,10 +43,11 @@ test("installed Connect and its Kiro and Cursor collectors use only the public c
     { encoding: "utf8", timeout: 10_000, env: cliEnv });
   assert.equal(JSON.parse(printConfig()).env.OTEL_LOG_USER_PROMPTS, "1");
   assert.equal(JSON.parse(printConfig("--no-enrich")).env.OTEL_LOG_USER_PROMPTS, "0");
+  assert.equal(JSON.parse(printConfig()).env.OTEL_METRICS_INCLUDE_REPOSITORY, "true");
   assert.match(printConfig("--codex"), /log_user_prompt = true/);
   assert.match(printConfig("--codex", "--no-enrich"), /log_user_prompt = false/);
-  assert.match(printConfig("--client", "pi"), /"captureContent": "no_tool_content"/);
-  assert.deepEqual(JSON.parse(printConfig("--client", "kiro")).content, { prompts: true, toolDetails: false });
+  assert.match(printConfig("--client", "pi"), /"captureContent": "full"/);
+  assert.deepEqual(JSON.parse(printConfig("--client", "kiro")).content, { prompts: true, toolDetails: true });
   const help = execFileSync(process.execPath, [cli, "--help"], {encoding: "utf8", timeout: 10_000, env: cliEnv});
   assert.match(help, /kiro status/);
   assert.match(help, /cursor status/);

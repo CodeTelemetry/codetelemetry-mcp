@@ -143,10 +143,12 @@ Options:
                          ~/.pi/agent/settings.json)
   --api-base <url>       Onboarding API base (default: https://codetelemetry.com)
   --endpoint <url>       OTLP ingest endpoint (default: https://ingest.codetelemetry.com)
-  --enrich               Enable prompt text and supported tool/body content.
+  --enrich               Capture prompt text and supported tool/body content.
   --no-enrich            Turn off prompt text and configurable content capture.
-                         New setups capture prompt text by default; rerunning
-                         without either flag keeps the saved settings.
+                         New setups turn on every supported telemetry variable,
+                         content included; rerunning without either flag keeps
+                         the saved content choice. Traces, session ids and the
+                         repository origin are written either way.
   --no-open              On \`login\`, don't auto-open the browser (just print the URL)
   --no-test              Skip sending the test event
   --no-verify            Skip waiting for the probe to land

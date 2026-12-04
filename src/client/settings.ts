@@ -26,22 +26,40 @@ export function baseEnv(key: string, ingestEndpoint: string): EnvBlock {
   };
 }
 
-/** The opt-in flags that unlock the richer dashboards (prompt text, bodies, …).
+/** Telemetry that carries no typed content: traces, the session id on metric
+ *  points, and the checkout's GitHub origin (`vcs.repository.url.full`, Claude
+ *  Code 2.1.269+) on logs and sum points, which Sessions uses to link the
+ *  repository. Written on every setup, whatever the content choice.
  *  NO OTEL_RESOURCE_ATTRIBUTES here: Claude Code passes settings.json `env`
  *  values verbatim (no shell expansion) AND settings env overrides the shell
  *  environment — so a `project.path=$PWD` entry both declares the literal
  *  string `$PWD` as the repo and clobbers a correctly-expanded value exported
- *  by a launch wrapper. Repo attribution must come from a real shell export at
- *  launch time (where $PWD expands); absent that, the dashboards fall back to
- *  anchored repo inference. */
-export function enrichEnv(): EnvBlock {
+ *  by a launch wrapper. OTEL_METRICS_INCLUDE_REPOSITORY needs no expansion. */
+export function telemetryEnv(): EnvBlock {
   return {
+    CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
+    OTEL_TRACES_EXPORTER: "otlp",
     OTEL_METRICS_INCLUDE_SESSION_ID: "true",
-    OTEL_LOG_USER_PROMPTS: "1",
-    OTEL_LOG_TOOL_DETAILS: "1",
-    OTEL_LOG_TOOL_CONTENT: "1",
-    OTEL_LOG_RAW_API_BODIES: "1",
+    OTEL_METRICS_INCLUDE_REPOSITORY: "true",
   };
+}
+
+/** The content flags `--enrich`/`--no-enrich` control: prompt text, tool
+ *  details and content, and raw API bodies. On by default. */
+export const CONTENT_FLAGS = [
+  "OTEL_LOG_USER_PROMPTS",
+  "OTEL_LOG_TOOL_DETAILS",
+  "OTEL_LOG_TOOL_CONTENT",
+  "OTEL_LOG_RAW_API_BODIES",
+] as const;
+
+export function contentEnv(capture: boolean): EnvBlock {
+  return Object.fromEntries(CONTENT_FLAGS.map((name) => [name, capture ? "1" : "0"]));
+}
+
+/** Every supported variable beyond the base exporter, with content on. */
+export function enrichEnv(): EnvBlock {
+  return { ...telemetryEnv(), ...contentEnv(true) };
 }
 
 /** The exact broken value earlier releases of this writer put in settings.json
@@ -50,16 +68,10 @@ export const LEGACY_BROKEN_RESOURCE_ATTRS = "project.path=$PWD";
 
 const PROMPT_FLAG = "OTEL_LOG_USER_PROMPTS";
 
+/** The whole block for a new connection: every supported variable, with
+ *  content capture on unless `enrich` is false. */
 export function buildEnvBlock(key: string, ingestEndpoint: string, enrich?: boolean): EnvBlock {
-  const env = baseEnv(key, ingestEndpoint);
-  if (enrich === true) return { ...env, ...enrichEnv() };
-  env[PROMPT_FLAG] = enrich === false ? "0" : "1";
-  if (enrich === false) {
-    env.OTEL_LOG_TOOL_DETAILS = "0";
-    env.OTEL_LOG_TOOL_CONTENT = "0";
-    env.OTEL_LOG_RAW_API_BODIES = "0";
-  }
-  return env;
+  return { ...baseEnv(key, ingestEndpoint), ...telemetryEnv(), ...contentEnv(enrich !== false) };
 }
 
 type SettingsObject = Record<string, unknown>;
@@ -127,11 +139,13 @@ export function writeSettings(opts: WriteOptions): WriteResult {
   const existing = readJson(filePath);
   const priorEnv = existing.env && typeof existing.env === "object" && !Array.isArray(existing.env)
     ? existing.env as Record<string, unknown> : {};
-  // A configured exporter with no prompt flag already uses Claude's default (off).
+  // Rerunning without a choice keeps the content flags already on disk; an
+  // exporter set up without them already uses Claude's default (off). The
+  // content-free telemetry variables are still added.
   const hasCapturePolicy = [PROMPT_FLAG, "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_LOGS_EXPORTER"].some(name => Object.hasOwn(priorEnv, name));
   const env = opts.enrich === undefined && hasCapturePolicy
-    ? baseEnv(key, opts.ingestEndpoint)
+    ? { ...baseEnv(key, opts.ingestEndpoint), ...telemetryEnv() }
     : buildEnvBlock(key, opts.ingestEndpoint, opts.enrich);
   const envMerged = mergeSettings(existing, env);
   // Repository observation transmits absolute local paths, so installing its

@@ -23,16 +23,50 @@ test("mergeSettings preserves unrelated keys and existing env", () => {
   assert.equal(merged.env.CLAUDE_CODE_ENABLE_TELEMETRY, "1"); // added
 });
 
-test("buildEnvBlock captures prompts by default and additional content when requested", () => {
-  const base = buildEnvBlock(KEY, ENDPOINT);
-  assert.equal(base.OTEL_LOG_USER_PROMPTS, "1");
-  assert.equal(base.OTEL_LOG_TOOL_DETAILS, undefined);
-  assert.equal(base.OTEL_LOG_RAW_API_BODIES, undefined);
-  assert.equal(base.OTEL_EXPORTER_OTLP_ENDPOINT, ENDPOINT);
-  assert.equal(base.OTEL_EXPORTER_OTLP_HEADERS, `Authorization=Bearer ${KEY}`);
-  const enriched = buildEnvBlock(KEY, ENDPOINT, true);
-  assert.ok(Object.keys(enriched).length > 6);
-  assert.equal(enriched.OTEL_LOG_USER_PROMPTS, "1");
+const ALL_SUPPORTED = {
+  CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+  CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
+  OTEL_METRICS_EXPORTER: "otlp",
+  OTEL_LOGS_EXPORTER: "otlp",
+  OTEL_TRACES_EXPORTER: "otlp",
+  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+  OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT,
+  OTEL_EXPORTER_OTLP_HEADERS: `Authorization=Bearer ${KEY}`,
+  OTEL_METRICS_INCLUDE_SESSION_ID: "true",
+  OTEL_METRICS_INCLUDE_REPOSITORY: "true",
+  OTEL_LOG_USER_PROMPTS: "1",
+  OTEL_LOG_TOOL_DETAILS: "1",
+  OTEL_LOG_TOOL_CONTENT: "1",
+  OTEL_LOG_RAW_API_BODIES: "1",
+};
+
+test("buildEnvBlock turns on every supported variable by default", () => {
+  assert.deepEqual(buildEnvBlock(KEY, ENDPOINT), ALL_SUPPORTED);
+  assert.deepEqual(buildEnvBlock(KEY, ENDPOINT, true), ALL_SUPPORTED);
+});
+
+test("--no-enrich turns content off but keeps traces, session ids and the repository origin", () => {
+  const off = buildEnvBlock(KEY, ENDPOINT, false);
+  for (const name of ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_RAW_API_BODIES"]) {
+    assert.equal(off[name], "0");
+  }
+  assert.equal(off.OTEL_METRICS_INCLUDE_REPOSITORY, "true");
+  assert.equal(off.OTEL_METRICS_INCLUDE_SESSION_ID, "true");
+  assert.equal(off.OTEL_TRACES_EXPORTER, "otlp");
+});
+
+test("rerunning on an existing exporter adds the repository origin and keeps the stored content choice", () => {
+  const p = tmpSettingsPath();
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify({ env: {
+    CLAUDE_CODE_ENABLE_TELEMETRY: "1", OTEL_LOGS_EXPORTER: "otlp", OTEL_LOG_USER_PROMPTS: "0",
+  } }));
+  writeSettings({ key: KEY, ingestEndpoint: ENDPOINT, settingsPath: p });
+  const env = JSON.parse(fs.readFileSync(p, "utf8")).env;
+  assert.equal(env.OTEL_LOG_USER_PROMPTS, "0");
+  assert.equal(env.OTEL_LOG_TOOL_DETAILS, undefined);
+  assert.equal(env.OTEL_METRICS_INCLUDE_REPOSITORY, "true");
+  assert.equal(env.OTEL_TRACES_EXPORTER, "otlp");
 });
 
 test("enrich never writes OTEL_RESOURCE_ATTRIBUTES (settings env is verbatim — $PWD would not expand)", () => {
