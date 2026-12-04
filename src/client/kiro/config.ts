@@ -48,14 +48,18 @@ function persistConfig(file: string, config: KiroConfig): void {
   try {fs.writeFileSync(fd, body); fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
   try {fs.renameSync(temporary, file);} catch {fs.unlinkSync(temporary); throw new Error("Kiro collector config commit failed");}
 }
+export function kiroContentPolicy(enrich?: boolean): ContentPolicy {
+  return {prompts: enrich ?? true, toolDetails: enrich ?? false};
+}
+
 /** `enrich` has three states: true turns prompt and tool-detail capture on,
  * false turns it off for records framed from then on, and undefined keeps the
- * stored choice (off for a new config). */
+ * stored choice (prompt text only for a new config). */
 export function writeKiroConfig(opts: {key: string; ingestEndpoint: string; configPath: string; enrich?: boolean; backup?: boolean}): WriteResult {
   const file = resolveKiroConfigPath({path: opts.configPath});
   const exists = fs.existsSync(file), prior = exists ? readKiroConfig(file) : null;
   const defaults = kiroPaths();
-  const content: ContentPolicy = opts.enrich === undefined ? prior?.content ?? {prompts: false, toolDetails: false} : {prompts: opts.enrich, toolDetails: opts.enrich};
+  const content: ContentPolicy = opts.enrich === undefined && prior ? prior.content : kiroContentPolicy(opts.enrich);
   const changed = !!prior && (prior.content.prompts !== content.prompts || prior.content.toolDetails !== content.toolDetails);
   // Only the collector touches its upload spool, under its own state claim.
   // This write records which choice was replaced; the collector discards an

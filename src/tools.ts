@@ -180,7 +180,7 @@ const invalidBooleanOptIn = (args: Record<string, unknown>): string | null => {
 const ENRICH_PROP = {
   type: "boolean",
   description:
-    "Opt in to content telemetry (default false). Claude Code uploads prompt text, tool details/content, and raw API request/response bodies; Codex uploads prompt text. These can contain source code, commands, file contents, secrets, or other sensitive data.",
+    "Omit to capture prompt text on a fresh setup or keep existing capture settings. Set true to enable supported additional content (for Claude Code this includes tool content and raw API request/response bodies), or false to turn off configurable content capture. Captured text can include sensitive data.",
 };
 
 const REPOSITORY_OBSERVATION_PROP = {
@@ -937,7 +937,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "write_local_config",
     title: "Write local OTEL config (Claude Code, Codex or pi)",
-    description: "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns the path and the KEYS written (never values). Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
+    description: "Write the OpenTelemetry exporter config (and the ingest key) into a local client config — Claude Code's user or current-project settings.json, Codex's active ~/.codex/config.toml (`client: \"codex\"`), pi's ~/.pi/agent/settings.json otel block (`client: \"pi\"`; pi also needs `pi install npm:pi-otel`), or an explicit `path` to another settings.json, settings.local.json or config.toml. Preserves existing settings and backs up the file first. New connections capture prompt text by default. Repository-path observation is a separate opt-in. Returns the path and the KEYS written (never values). Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
     inputSchema: obj({
       client: CLIENT_PROP,
       scope: { type: "string", enum: ["user", "project"], description: "Claude only: user → ~/.claude/settings.json (default); project → ./.claude/settings.json." },
@@ -1001,7 +1001,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "onboard",
     title: "Onboard (one shot)",
-    description: "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. Content telemetry and repository-path observation are separate, explicit opt-ins. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
+    description: "Do the whole onboarding in one call: use the session key (or a `key` you pass), write a local client config (the recognized default, or an explicit settings.json, settings.local.json or config.toml `path`), send a test event, and confirm it landed. New connections capture prompt text by default. Repository-path observation is a separate opt-in. Returns a step-by-step checklist. Run authenticate + auth_status first if you don't already have a key. Cursor, Antigravity and Devin are not set up here: `client: \"cursor\"`, `\"antigravity\"` or `\"devin\"` returns the command the user runs instead.",
     inputSchema: obj({
       key: { type: "string", description: "A cot_… ingest key (optional if already authenticated)." },
       client: CLIENT_PROP,
