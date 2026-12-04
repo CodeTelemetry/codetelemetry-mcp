@@ -6,13 +6,12 @@ This package builds directly from the shared public client source, with no runti
 dependency on the MCP server or its SDK.
 
 Run `npx -y @codetelemetry/connect --help`. Kiro, Cursor, Antigravity and Devin collection require Node 24.
-New `bootstrap` workspace setups enable prompt and tool-content capture by default;
-use `--no-enrich` to opt out. Saved choices survive resumption. Personal onboarding
-and repository-observation defaults are unchanged. See the repository README for
-privacy, client setup and service removal.
+Fresh setups capture prompt text. Bootstrap workspaces also capture supported
+tool content. Use `--no-enrich` to opt out of configurable content capture.
+Saved choices survive resumption. See the repository README for privacy, client
+setup and service removal.
 
-Kiro collects metadata only by default. `login --client kiro --enrich` also sends
-prompt text and supported tool arguments, with the same best-effort credential
+For Kiro, `login --client kiro --enrich` also sends supported tool arguments, with the same best-effort credential
 scrubbing as Cursor: a shell command that passes a secret as an argument is
 withheld whole, which also withholds harmless commands such as `psql -p 5432`.
 `--no-enrich` turns capture off again; with neither flag the stored choice is kept.

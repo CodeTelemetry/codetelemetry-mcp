@@ -879,11 +879,16 @@ authorization, analytics, dispatch policy and production operations are maintain
 separately and are not included in either package.
 
 Run the Connect CLI with `npx -p @codetelemetry/mcp codetelemetry-connect --help`.
+Fresh Claude Code, Codex, pi, and Kiro connections capture prompt text. In pi,
+the `no_tool_content` mode also captures assistant replies. Use `--no-enrich`
+in Connect or `enrich: false` in MCP onboarding to turn off configurable content
+capture. Rerunning setup without either choice preserves the previous setting.
+
 Kiro uses `codetelemetry-connect login --client kiro` and requires Node 24.
 `kiro status`, `kiro disable`, and `kiro uninstall` inspect or stop its owned service.
-Kiro reads local V3 transcripts with prompt/tool content disabled by default;
-`--enrich` explicitly opts into those fields. Linux/macOS support an owned user
-service; Windows uses foreground `kiro collect`. Configuration lives separately
+Kiro reads prompt text from local V3 transcripts on fresh setups. Use
+`--enrich` to also capture supported tool arguments. Linux/macOS support an owned
+user service; Windows uses foreground `kiro collect`. Configuration lives separately
 from Kiro itself. Checkpoints and owned runtime files survive service removal.
 
 With `--enrich`, Kiro sends prompt text and the arguments of shell, read, write and
@@ -898,7 +903,7 @@ argument (`curl -u name:password`, an authenticating `-H` header, `mysql -p...`,
 cannot tell a password from another use of the same option, so harmless commands
 such as `psql -p 5432` or `zip -p` are withheld too; the call is still reported
 with its tool name and result. A secret in a shape the patterns do not know is
-sent as typed, so leave `--enrich` off where prompts or commands may carry secrets.
+sent as typed, so use `--no-enrich` where prompts or commands may carry secrets.
 
 `login --client kiro --no-enrich` turns capture off again; with neither flag the
 stored choice is kept. A login that changes the choice, in either direction, says

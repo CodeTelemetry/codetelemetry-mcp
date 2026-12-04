@@ -143,10 +143,10 @@ Options:
                          ~/.pi/agent/settings.json)
   --api-base <url>       Onboarding API base (default: https://codetelemetry.com)
   --endpoint <url>       OTLP ingest endpoint (default: https://ingest.codetelemetry.com)
-  --enrich               Also enable prompt/body/tool-content flags (richer dashboards)
-                         With --client kiro: --no-enrich turns capture off again
-                         for new records; with neither flag the stored choice
-                         is kept. Credential scrubbing is best effort.
+  --enrich               Enable prompt text and supported tool/body content.
+  --no-enrich            Turn off prompt text and configurable content capture.
+                         New setups capture prompt text by default; rerunning
+                         without either flag keeps the saved settings.
   --no-open              On \`login\`, don't auto-open the browser (just print the URL)
   --no-test              Skip sending the test event
   --no-verify            Skip waiting for the probe to land
@@ -881,25 +881,22 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     out(cursorOptions);
     return 1;
   }
-  // Kiro and Cursor keep their stored capture choice when neither --enrich nor
-  // --no-enrich is given; --no-enrich turns capture off.
   const activityClient = client === "antigravity" || client === "devin";
-  const keepsCapture = (client === "kiro" || activityClient) && onboarding;
-  if (keepsCapture && hasFlag(flags, "enrich") && typeof flags.enrich !== "boolean") {
+  if (onboarding && hasFlag(flags, "enrich") && typeof flags.enrich !== "boolean") {
     out("--enrich takes no value; use --enrich or --no-enrich.");
     return 1;
   }
   const common = {
     client,
     endpoints,
-    settings: { ...settingsOpts, enrich: cursorOptions ? cursorOptions.enrich : keepsCapture ? flags.enrich as boolean | undefined : !!flags.enrich },
+    settings: { ...settingsOpts, enrich: flags.enrich as boolean | undefined },
     sendTest: flags.test !== false,
     verify: flags.verify !== false,
     logger: flags.json ? undefined : out,
     ...(cursorOptions ? { cursor: { ...cursorOptions, host: deps.cursor } } : {}),
     ...(activityClient && onboarding ? { activity: { hooksOnly: flags["hooks-only"] === true, hooksManual: flags["hooks-manual"] === true,
       host: { connectVersion: CONNECT_VERSION, ...deps.activity } } } : {}),
-    ...(keepsCapture && deps.kiro ? { kiroService: deps.kiro } : {}),
+    ...(client === "kiro" && deps.kiro ? { kiroService: deps.kiro } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   };
   const expectedScope = expectedScopeFromFlags(flags);
@@ -910,10 +907,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
 
   // print-config: no key, no network.
   if (cmd === "print-config") {
-    // Cursor prints what a new install stores: both options on unless turned off.
-    out(client === "cursor"
-      ? CLIENTS.cursor.printConfig(resolveEndpoints(endpoints).ingestEndpoint, flags.enrich !== false, flags.identity !== false)
-      : CLIENTS[client].printConfig(resolveEndpoints(endpoints).ingestEndpoint, !!flags.enrich));
+    out(CLIENTS[client].printConfig(resolveEndpoints(endpoints).ingestEndpoint, common.settings.enrich, flags.identity !== false));
     if (client === "pi") out(`\n${PI_EXTENSION_HINT}`);
     if (client === "cursor") out(`\n${CURSOR_SETUP_HINT}\n${CURSOR_CAPTURE_HINT}`);
     return 0;

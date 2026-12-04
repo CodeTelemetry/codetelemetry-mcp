@@ -48,9 +48,18 @@ export function enrichEnv(): EnvBlock {
  *  (unexpanded, so every event declared the literal `$PWD` as its repo). */
 export const LEGACY_BROKEN_RESOURCE_ATTRS = "project.path=$PWD";
 
-export function buildEnvBlock(key: string, ingestEndpoint: string, enrich: boolean): EnvBlock {
-  const base = baseEnv(key, ingestEndpoint);
-  return enrich ? { ...base, ...enrichEnv() } : base;
+const PROMPT_FLAG = "OTEL_LOG_USER_PROMPTS";
+
+export function buildEnvBlock(key: string, ingestEndpoint: string, enrich?: boolean): EnvBlock {
+  const env = baseEnv(key, ingestEndpoint);
+  if (enrich === true) return { ...env, ...enrichEnv() };
+  env[PROMPT_FLAG] = enrich === false ? "0" : "1";
+  if (enrich === false) {
+    env.OTEL_LOG_TOOL_DETAILS = "0";
+    env.OTEL_LOG_TOOL_CONTENT = "0";
+    env.OTEL_LOG_RAW_API_BODIES = "0";
+  }
+  return env;
 }
 
 type SettingsObject = Record<string, unknown>;
@@ -112,11 +121,18 @@ export type WriteOptions = {
 
 export function writeSettings(opts: WriteOptions): WriteResult {
   const key = assertKey(opts.key);
-  const env = buildEnvBlock(key, opts.ingestEndpoint, !!opts.enrich);
   const filePath = path.resolve(opts.settingsPath);
 
   const existed = fs.existsSync(filePath);
   const existing = readJson(filePath);
+  const priorEnv = existing.env && typeof existing.env === "object" && !Array.isArray(existing.env)
+    ? existing.env as Record<string, unknown> : {};
+  // A configured exporter with no prompt flag already uses Claude's default (off).
+  const hasCapturePolicy = [PROMPT_FLAG, "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_LOGS_EXPORTER"].some(name => Object.hasOwn(priorEnv, name));
+  const env = opts.enrich === undefined && hasCapturePolicy
+    ? baseEnv(key, opts.ingestEndpoint)
+    : buildEnvBlock(key, opts.ingestEndpoint, opts.enrich);
   const envMerged = mergeSettings(existing, env);
   // Repository observation transmits absolute local paths, so installing its
   // lifecycle/tool hooks requires a separate explicit opt-in from content
@@ -181,5 +197,5 @@ function readEnvBlock(filePath: string): Record<string, unknown> | null {
 export function readClaudeContentFlags(filePath: string): { prompts: boolean; toolDetails: boolean } {
   const env = readEnvBlock(filePath) ?? {};
   const on = (k: string) => env[k] === "1" || env[k] === "true";
-  return { prompts: on("OTEL_LOG_USER_PROMPTS"), toolDetails: on("OTEL_LOG_TOOL_DETAILS") };
+  return { prompts: on(PROMPT_FLAG), toolDetails: on("OTEL_LOG_TOOL_DETAILS") };
 }
