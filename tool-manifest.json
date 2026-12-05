@@ -1,7 +1,7 @@
 {
   "serverName": "codetelemetry",
-  "serverVersion": "0.12.1",
-  "registryHash": "1298ae51ddf1034b0cd3a21402700ff2b903edbdd9736b78f62d5854be2c2984",
+  "serverVersion": "0.13.0",
+  "registryHash": "bb3320545baee43d05470aa1f7c514b7036b3d758a777b9afc9b89bf80647952",
   "toolCount": 41,
   "tools": [
     {
@@ -48,7 +48,7 @@
     {
       "name": "backtest_grader_checks",
       "title": "Backtest Grader checks",
-      "description": "Start an asynchronous backtest using discoveryId plus candidateIds, or draftRevision plus checkIds and repository (optional days/cohort/features). Uses pinned recorded evidence and the live Grader evaluator. Poll get_grader_run for completion and after-last-edit/before-push timing separately, per-session evidence, unknown outcomes and coverage limits. Does not publish or rewrite historical scores.",
+      "description": "Start an asynchronous backtest using discoveryId plus candidateIds, or draftRevision plus checkIds and repository (optional days/cohort/features). Add grader to backtest another Grader's draft checks. Uses pinned recorded evidence and the live Grader evaluator. Poll get_grader_run for completion and after-last-edit/before-push timing separately, per-session evidence, unknown outcomes and coverage limits. Does not publish or rewrite historical scores.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -107,6 +107,11 @@
               "minLength": 1,
               "maxLength": 128
             }
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
           }
         },
         "additionalProperties": false
@@ -115,7 +120,7 @@
     {
       "name": "get_grader_run",
       "title": "Read Grader discovery or backtest progress",
-      "description": "Poll a Grader run and follow returned cursors for bounded result pages. Returns progress, pinned window/cohort/evaluator, ranked candidates or check summaries and per-session evidence. Follow summaryCursor for remaining check summaries, or draftChecksCursor to discover saved check IDs/names for backtesting with the returned draftRevision. Runs expire after 24 hours. Report partial, unknown and stale evidence explicitly; do not treat missing telemetry as a failed check. Access is checked on every call.",
+      "description": "Poll a Grader run and follow returned cursors for bounded result pages. Returns progress, pinned window/cohort/evaluator, ranked candidates or check summaries and per-session evidence, plus graders: the workspace's Graders with their IDs. draftRevision is the default Grader's, the one the run read, or the one grader names. Follow summaryCursor for remaining check summaries, or draftChecksCursor to discover saved check IDs/names for backtesting with the returned draftRevision. Runs expire after 24 hours. Report partial, unknown and stale evidence explicitly; do not treat missing telemetry as a failed check. Access is checked on every call.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -127,6 +132,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 32
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
           }
         },
         "required": [
@@ -138,7 +148,7 @@
     {
       "name": "save_grader_draft",
       "title": "Save selected backtested Grader checks",
-      "description": "Save selected candidates from a completed backtest into the Grader draft, preserving unrelated checks. Use current draftRevision from get_grader_run, or read get_grader_config, for expectedRevision. Refuses changed revisions and unresolved package or operand ambiguities. Returns saved check IDs and a new draft revision. Requires Grader write permission. Does not publish, change enforcement or rewrite stored scores. Never automatically retry an uncertain save; read the draft first.",
+      "description": "Save selected candidates from a completed backtest into the Grader draft, preserving unrelated checks. Saves to the default Grader, or to the one grader names. Use current draftRevision from get_grader_run, or read get_grader_config, for that same Grader as expectedRevision. Refuses changed revisions and unresolved package or operand ambiguities. Returns saved check IDs and a new draft revision. Requires Grader write permission. Does not publish, change enforcement or rewrite stored scores. Never automatically retry an uncertain save; read the draft first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -160,6 +170,11 @@
           "expectedRevision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
           }
         },
         "required": [
@@ -1726,7 +1741,7 @@
     {
       "name": "get_grader_config",
       "title": "Read the Grader draft",
-      "description": "Read a page of the authenticated workspace's Grader draft and its revision before adding or adapting checks. Returns at most ten checks, totalChecks, and nextOffset when more remain. Published policy version is separate. Read remaining pages before identifying existing checks to update; never assume the first page is the full Grader. No local files are read.",
+      "description": "Read a page of the authenticated workspace's Grader draft and its revision before adding or adapting checks. Returns at most ten checks, totalChecks, and nextOffset when more remain. Published policy version is separate. Read remaining pages before identifying existing checks to update; never assume the first page is the full Grader. A workspace can hold several Graders: graders lists them with their IDs, and grader reads one other than the default. No local files are read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1739,6 +1754,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of one of the workspace's Graders, as get_grader_config lists them in graders. Omit for the default Grader."
           }
         },
         "additionalProperties": false
@@ -1747,7 +1767,7 @@
     {
       "name": "update_grader_config",
       "title": "Update the Grader draft",
-      "description": "Save selected instruction/skill-derived checks to the authenticated workspace's Grader draft. features records which instruction features the user wants graded. Use seed_grader_config to inspect sources, then get_grader_config to obtain expectedRevision. upsertChecks add or update by id, preserving unmentioned checks; removeCheckIds removes only named checks. Checks use the dashboard's ValidationCheck shape and deterministic matcherRule (source, executable, packageScript, normalizedArguments, toolNamespace/toolName, operation, workingDirectory, etc.). For example, a skill check can require source=agent_tool, toolName=Skill, and operation=<skill name>; do not equate invoking a skill with complying with all its prose. Match only observable evidence, keep rationale/source in description, and apply repositoryId/environment scope when appropriate. Use issues for checks that only one GitHub issue's pull request must pass (task scope). The backend validates checks and refuses stale revisions with conflict; read again before retrying any uncertain save. After saving, use write_grader_config_artifact to leave selected checks as Terraform or Pulumi when requested. This saves a draft; use publish_grader_config with the returned revision to apply it when the user wants publication.",
+      "description": "Save selected instruction/skill-derived checks to the authenticated workspace's Grader draft: the default Grader's, or the one grader names. features records which instruction features the user wants graded. Use seed_grader_config to inspect sources, then get_grader_config to obtain expectedRevision. upsertChecks add or update by id, preserving unmentioned checks; removeCheckIds removes only named checks. Checks use the dashboard's ValidationCheck shape and deterministic matcherRule (source, executable, packageScript, normalizedArguments, toolNamespace/toolName, operation, workingDirectory, etc.). For example, a skill check can require source=agent_tool, toolName=Skill, and operation=<skill name>; do not equate invoking a skill with complying with all its prose. Match only observable evidence, keep rationale/source in description, and apply repositoryId/environment scope when appropriate. Use issues for checks that only one GitHub issue's pull request must pass (task scope). The backend validates checks and refuses stale revisions with conflict; read again before retrying any uncertain save. After saving, use write_grader_config_artifact to leave selected checks as Terraform or Pulumi when requested. This saves a draft; use publish_grader_config with the returned revision to apply it when the user wants publication.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1997,6 +2017,11 @@
               "minLength": 1,
               "maxLength": 128
             }
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of the Grader to save to, as get_grader_config lists them in graders. Omit for the default Grader. expectedRevision must be that same Grader's revision."
           }
         },
         "required": [
@@ -2009,7 +2034,7 @@
     {
       "name": "publish_grader_config",
       "title": "Publish the Grader draft",
-      "description": "Publish the authenticated workspace's current Grader draft as a new scoring policy version, completing Grader setup without the UI. Use when the user asks to publish, activate, or complete end-to-end setup; a request only to save a draft is not publication intent. Read get_grader_config (all pages needed to review the checks), or use the revision returned by update_grader_config, then pass that exact revision as expectedRevision. Concurrent edits or repeated publication of that revision return conflict. Publishing changes future evaluations; it does not rescore history or modify retained published versions, and it does not change GitHub gate settings. The response gives publishedVersion, publishedAt, and the next draft revision. On publish_uncertain, read get_grader_config and compare publishedVersion before deciding whether another publication is needed. Never retry an uncertain publication automatically. No browser or local files are needed.",
+      "description": "Publish the authenticated workspace's current Grader draft as a new scoring policy version, completing Grader setup without the UI. Publishes the default Grader, or the one grader names. Use when the user asks to publish, activate, or complete end-to-end setup; a request only to save a draft is not publication intent. Read get_grader_config (all pages needed to review the checks), or use the revision returned by update_grader_config, then pass that exact revision as expectedRevision. Concurrent edits or repeated publication of that revision return conflict. Publishing changes future evaluations; it does not rescore history or modify retained published versions, and it does not change GitHub gate settings. The response gives publishedVersion, publishedAt, and the next draft revision. On publish_uncertain, read get_grader_config and compare publishedVersion before deciding whether another publication is needed. Never retry an uncertain publication automatically. No browser or local files are needed.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2017,6 +2042,11 @@
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
             "description": "Exact draft revision returned by get_grader_config or update_grader_config; refuses publication if the draft changed."
+          },
+          "grader": {
+            "type": "string",
+            "pattern": "^g-[a-f0-9]{12}$",
+            "description": "ID of the Grader to publish, as get_grader_config lists them in graders. Omit for the default Grader. expectedRevision must be that same Grader's revision."
           }
         },
         "required": [

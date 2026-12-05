@@ -310,3 +310,57 @@ test("history Grader inputs match the shared public wire contract", () => {
   const contracts = JSON.parse(fs.readFileSync(new URL("./fixtures/grader-run-inputs.json", import.meta.url), "utf8"));
   for (const [name, schema] of Object.entries(contracts)) assert.deepEqual(TOOLS.find(t => t.name === name)?.inputSchema, schema);
 });
+
+test("a call names one of the workspace's Graders by ID, and no ID is the default Grader", async () => {
+  const session = new OnboardingSession(); session.setKey("cot_syntheticnamedgrader0000001", "pasted");
+  const requests: Array<{ url: string; body: any }> = [];
+  const grader = "g-0123456789ab", revision = "a".repeat(64), runId = "12345678-1234-1234-1234-123456789abc";
+  const graders = [{ name: "Default", default: true }, { grader, name: "Release branch", default: false }];
+  const publication = { published: true, grader, policyId: grader, publishedVersion: 2, publishedAt: "2026-12-05T12:00:00.000Z", revision: "b".repeat(64), draftVersion: 3, totalChecks: 1 };
+  const ctx: ToolContext = { session, endpointsOverride: { apiBase: "https://example.test" }, fetchImpl: async (url, init) => {
+    const body = JSON.parse(String(init?.body));
+    requests.push({ url: String(url), body });
+    const config = String(url).endsWith("/publish") ? publication : { ...(body.grader ? { grader: body.grader } : {}), graders, revision, runId, status: "completed" };
+    return new Response(JSON.stringify({ ok: true, config }));
+  } };
+  const last = () => requests[requests.length - 1]!;
+
+  // The draft tools: the ID travels in the request, and the review link opens that Grader.
+  const read = await callTool("get_grader_config", { grader }, ctx);
+  assert.equal(read.ok, true);
+  assert.deepEqual(last(), { url: "https://example.test/api/agent/grader", body: { grader } });
+  assert.equal(read.settingsUrl, `https://example.test/app/validation?grader=${grader}`);
+  assert.deepEqual((read.config as any).graders, graders);
+  assert.equal((await callTool("get_grader_config", {}, ctx)).settingsUrl, "https://example.test/app/validation");
+  assert.deepEqual(last().body, {}, "no ID is sent for the default Grader");
+  const change = { expectedRevision: revision, features: "Release checks", removeCheckIds: ["unit-tests"], grader };
+  const saved = await callTool("update_grader_config", change, ctx);
+  assert.equal(saved.ok, true); assert.deepEqual(last(), { url: "https://example.test/api/agent/grader/configure", body: change });
+  assert.equal(saved.settingsUrl, `https://example.test/app/validation?grader=${grader}`);
+  const published = await callTool("publish_grader_config", { expectedRevision: revision, grader }, ctx);
+  assert.equal(published.ok, true); assert.deepEqual(last(), { url: "https://example.test/api/agent/grader/publish", body: { expectedRevision: revision, grader } });
+  assert.deepEqual(published.config, publication, "the publication says which Grader it published");
+
+  // The history tools.
+  for (const [name, route, args] of [
+    ["backtest_grader_checks", "backtest", { repository: "example/repo", draftRevision: revision, checkIds: ["unit-tests"], grader }],
+    ["get_grader_run", "runs", { runId, grader }],
+    ["save_grader_draft", "save-draft", { backtestId: runId, candidateIds: ["history.synthetic"], expectedRevision: revision, grader }],
+  ] as const) {
+    assert.equal((await callTool(name, args, ctx)).ok, true);
+    assert.deepEqual(last(), { url: `https://example.test/api/agent/grader/${route}`, body: args });
+  }
+  assert.equal((await callTool("discover_grader_checks", { repository: "example/repo", features: "Tests", grader }, ctx)).error, "bad_input", "discovery reads no Grader");
+
+  // A name, the default's policy id, another shape or a non-string never reaches the service.
+  const sent = requests.length;
+  for (const bad of ["Release branch", "default", "g-0123456789AB", "g-0123456789abc", "", 7, null]) {
+    for (const [name, args] of [
+      ["get_grader_config", {}], ["update_grader_config", { expectedRevision: revision, features: "x", removeCheckIds: ["unit-tests"] }],
+      ["publish_grader_config", { expectedRevision: revision }], ["get_grader_run", { runId }],
+      ["backtest_grader_checks", { repository: "example/repo", draftRevision: revision, checkIds: ["unit-tests"] }],
+      ["save_grader_draft", { backtestId: runId, candidateIds: ["history.synthetic"], expectedRevision: revision }],
+    ] as const) assert.equal((await callTool(name, { ...args, grader: bad }, ctx)).error, "bad_input", `${name} refuses grader ${JSON.stringify(bad)}`);
+  }
+  assert.equal(requests.length, sent);
+});
