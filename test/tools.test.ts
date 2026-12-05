@@ -612,9 +612,13 @@ test("path names only a client config file in that client's own directory, and a
 
   const local = path.join(root, "project", ".claude", "settings.local.json");
   assert.equal((await callTool("write_local_config", { path: local }, ctx)).path, local);
-  assert.match(fs.readFileSync(local, "utf8"), /OTEL_EXPORTER_OTLP_ENDPOINT/);
+  assert.equal(JSON.parse(fs.readFileSync(local, "utf8")).env.OTEL_LOG_USER_PROMPTS, "1");
+  assert.equal((await callTool("write_local_config", { path: local, enrich: false }, ctx)).path, local);
+  assert.equal((await callTool("write_local_config", { path: local }, ctx)).path, local);
+  assert.equal(JSON.parse(fs.readFileSync(local, "utf8")).env.OTEL_LOG_USER_PROMPTS, "0");
   const codex = path.join(root, "codex", ".codex", "config.toml");
   assert.equal((await callTool("write_local_config", { client: "codex", path: codex }, ctx)).path, codex);
+  assert.match(fs.readFileSync(codex, "utf8"), /log_user_prompt = true/);
   assert.equal(((await callTool("status", { path: local }, ctx)).settings as { path: string }).path, local);
   assert.equal((await callTool("write_local_config", { path: "~/.claude/settings.json" }, ctx)).path, path.join(os.homedir(), ".claude", "settings.json"));
   // A relocated Claude config directory counts as the client's own.

@@ -6,7 +6,7 @@
 // The set of ids is ONBOARD_CLIENTS (assistants.ts), the registry's twin.
 
 import fs from "node:fs";
-import {resolveKiroConfigPath, writeKiroConfig, readKiroKey, readKiroSummary} from "./kiro/config.ts";
+import {kiroContentPolicy, resolveKiroConfigPath, writeKiroConfig, readKiroKey, readKiroSummary} from "./kiro/config.ts";
 import { CURSOR_CONFIG_KIND, readCursorKey, readCursorSummary, resolveCursorConfigPath, writeCursorConfig } from "./cursor/config.ts";
 import { ACTIVITY_CLI, activityPaths, readActivityConfig, type ActivityClient } from "./hooks/client.ts";
 import { ANTIGRAVITY_CLIENT } from "./antigravity/client.ts";
@@ -38,7 +38,7 @@ export type ClientDescriptor = {
   readSummary(configPath: string): ClientSummary;
   /** The config block with a placeholder key (print-config). */
   /** `identity` is read by Cursor only: whether the block sends the account email. */
-  printConfig(ingestEndpoint: string, enrich: boolean, identity?: boolean): string;
+  printConfig(ingestEndpoint: string, enrich?: boolean, identity?: boolean): string;
 };
 
 /** How Cursor is set up. Its settings file alone collects nothing: the hooks
@@ -74,7 +74,7 @@ function activityDescriptor(client: ActivityClient): ClientDescriptor {
       }
     },
     printConfig: (ingestEndpoint, enrich) => JSON.stringify({ kind: client.configKind, version: 1, enabled: true, key: "cot_<YOUR_INGEST_KEY>", ingestEndpoint,
-      stateDir: `<HOME>/.local/state/codetelemetry/${client.dirName}`, content: { prompts: enrich, toolDetails: enrich }, network: {}, node: { execPath: "<NODE>" },
+      stateDir: `<HOME>/.local/state/codetelemetry/${client.dirName}`, content: { prompts: enrich ?? true, toolDetails: enrich ?? true }, network: {}, node: { execPath: "<NODE>" },
       hooksFile: client.hooksFile("<HOME>"), createdByConnect: false }, null, 2),
   };
 }
@@ -96,7 +96,7 @@ export const CLIENTS: Readonly<Record<OnboardClient, ClientDescriptor>> = Object
     id:"kiro",label:"Kiro",noun:"collector settings",cliFlag:" --client kiro",
     resolveConfigPath:opts=>resolveKiroConfigPath({path:opts.path}),write:writeKiroConfig,readKey:readKiroKey,readSummary:readKiroSummary,
     printConfig:(ingestEndpoint,enrich)=>JSON.stringify({kind:"codetelemetry-kiro-v3",version:1,enabled:true,key:"cot_<YOUR_INGEST_KEY>",ingestEndpoint,
-      sourceRoot:"<HOME>/.kiro/sessions",stateDir:"<HOME>/.local/state/codetelemetry/kiro-v3",backfill:false,content:{prompts:enrich,toolDetails:enrich}},null,2),
+      sourceRoot:"<HOME>/.kiro/sessions",stateDir:"<HOME>/.local/state/codetelemetry/kiro-v3",backfill:false,content:kiroContentPolicy(enrich)},null,2),
   },
   cursor: {
     id: "cursor",
@@ -112,7 +112,7 @@ export const CLIENTS: Readonly<Record<OnboardClient, ClientDescriptor>> = Object
     readSummary: readCursorSummary,
     printConfig: (ingestEndpoint, enrich, identity = true) => JSON.stringify({
       kind: CURSOR_CONFIG_KIND, version: 1, enabled: true, key: "cot_<YOUR_INGEST_KEY>", ingestEndpoint,
-      stateDir: "<HOME>/.local/state/codetelemetry/cursor-hooks-v1", content: { prompts: enrich, toolDetails: enrich },
+      stateDir: "<HOME>/.local/state/codetelemetry/cursor-hooks-v1", content: { prompts: enrich ?? true, toolDetails: enrich ?? true },
       identity: { email: identity }, network: {}, node: { execPath: "<NODE>" }, hooksFile: "<HOME>/.cursor/hooks.json", createdByConnect: false,
     }, null, 2),
   },
