@@ -93,6 +93,11 @@
           "minLength": 1,
           "maxLength": 128
         }
+      },
+      "grader": {
+        "type": "string",
+        "pattern": "^g-[a-f0-9]{12}$",
+        "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
       }
     },
     "additionalProperties": false
@@ -108,6 +113,11 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 32
+      },
+      "grader": {
+        "type": "string",
+        "pattern": "^g-[a-f0-9]{12}$",
+        "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
       }
     },
     "required": [
@@ -136,6 +146,11 @@
       "expectedRevision": {
         "type": "string",
         "pattern": "^[a-f0-9]{64}$"
+      },
+      "grader": {
+        "type": "string",
+        "pattern": "^g-[a-f0-9]{12}$",
+        "description": "ID of one of the workspace's Graders, as get_grader_run lists them in graders. Omit for the default Grader."
       }
     },
     "required": [

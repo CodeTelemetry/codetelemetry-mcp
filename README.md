@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.12.1", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.13.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -375,10 +375,10 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `publish_grader_config` | Publish the reviewed draft as a new policy version using its exact revision. Completes setup through MCP; historical scores remain unchanged. |
 | `write_grader_config_artifact` | Write selected checks as Terraform JSON or a standalone Pulumi YAML program, choosing the format from repository context. Refuses overwrites; runs no commands. |
 | `discover_grader_checks` | Discover common checks from recorded repository history; returns an asynchronous run ID. |
-| `backtest_grader_checks` | Backtest candidate IDs or saved draft checks using pinned evidence and the live evaluator. |
-| `get_grader_run` | Read progress, coverage, candidates and paged results, plus the current draft revision. |
-| `save_grader_draft` | Save selected backtested candidates with revision protection; preserves unrelated checks and does not publish. |
-| `get_grader_config` | Read a page of the workspace's Grader draft, its revision, and published version. |
+| `backtest_grader_checks` | Backtest candidate IDs or saved draft checks using pinned evidence and the live evaluator. `grader` backtests another Grader's draft checks. |
+| `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
+| `save_grader_draft` | Save selected backtested candidates with revision protection, to the default Grader or the one `grader` names; preserves unrelated checks and does not publish. |
+| `get_grader_config` | Read a page of the workspace's Grader draft, its revision, and published version. Lists the workspace's Graders; `grader` reads one other than the default. |
 | `update_grader_config` | Add, update, or remove selected draft checks while preserving others. Records the user's requested instruction features and rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
 | `get_github_pr_gate` | Read the workspace's GitHub PR gate as its settings page shows it: the policy, trusted repositories, the GitHub Actions workflow file to commit, the check to require, outstanding steps, and recent decisions. |
 | `configure_github_pr_gate` | Set up or change the GitHub PR gate: trust repositories (`owner/repo` or `owner/*`), set the policy, enable it. Once the gate is on, a change that loosens it is refused (`requires_dashboard`) and the user makes it on the settings page. No GitHub token is involved: the workflow authenticates with GitHub's own OIDC token. |
@@ -434,6 +434,30 @@ preserves unrelated checks and does not publish or change enforcement. Runs
 expire after 24 hours. Scans, normalization and evaluation run on the service;
 this workflow needs no checkout, shell, custom scripts or client matcher JSON.
 The backend must support the Grader history routes before these tools can run.
+
+## Work with a Grader other than the default
+
+A workspace can hold several Graders, for example one that only reports, one
+for a development branch and one for production. Every Grader tool reads and
+writes the default Grader unless the call names another:
+
+- `get_grader_config` and `get_grader_run` return `graders`, the workspace's
+  Graders. Each added Grader has an ID (`g-` and 12 hex characters); the default
+  has none to pass.
+- Pass that ID as `grader` to `get_grader_config`, `update_grader_config`,
+  `publish_grader_config`, `backtest_grader_checks` (with `draftRevision` and
+  `checkIds`), `get_grader_run` and `save_grader_draft`.
+- A revision belongs to one Grader's draft. Read the revision with the same
+  `grader` you save or publish with; the default Grader's revision does not save
+  to another.
+- `settingsUrl` opens the Grader the call named.
+
+An ID that is not one of the workspace's Graders is refused by the service with
+`invalid`. A malformed ID is refused locally with `bad_input`. Discovery reads no
+Grader, so `discover_grader_checks` takes no `grader`. Which Grader judges a
+pull request is set in GitHub, with the repository variable
+`CODETELEMETRY_GRADER`; see the
+[GitHub PR gate guide](https://codetelemetry.com/docs/integrations/github-pr-gate#choose-a-grader).
 Existing local seeding and direct configuration remain available below.
 
 ## Seed and update the Grader
