@@ -106,6 +106,8 @@ Usage:
   codetelemetry-connect login [options]       Authenticate via device code, then do the above
   codetelemetry-connect public-sessions list|show <id>|events <id>
                          Read public sample and published sessions; no sign-in.
+  codetelemetry-connect public-sessions publish <session id>|unpublish <pub_… id>|mine
+                         Make your own sessions public, or take them back.
   codetelemetry-connect doctor [options]      Re-test the already-configured key
   codetelemetry-connect print-config          Print the config block (no key)
   codetelemetry-connect host-metrics [opts]   Write the OpenTelemetry Collector
