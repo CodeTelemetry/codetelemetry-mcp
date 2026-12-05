@@ -1,6 +1,6 @@
 {
   "name": "@codetelemetry/connect",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "CodeTelemetry local client and onboarding CLI",
   "type": "module",
   "license": "MIT",
