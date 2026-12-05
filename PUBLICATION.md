@@ -29,6 +29,11 @@ all four with requests that the service rejects before creating a job or
 changing a draft. It requires the specific validation/not-found response;
 a generic missing-route 404 or an unconfigured runtime blocks publication.
 
+The optional `grader` argument of the Grader tools names one of a workspace's
+Graders. A service without that support refuses a request carrying it (an unknown
+field), and calls without it behave as before, so deploy the service support
+before publishing a client that offers the argument.
+
 The Cursor hooks collector sends `cursor-hooks-source-v1` envelopes and needs the
 ingest service to accept that format. Deploy that support before publishing a
 client that offers `--client cursor`: `login --client cursor` asks the service
