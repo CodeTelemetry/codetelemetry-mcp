@@ -38,7 +38,8 @@ test("buildPiOtelBlock pins the pi-otel wire contract", () => {
   assert.deepEqual(block.headers, { Authorization: `Bearer ${KEY}` });
   assert.equal(block.serviceName, "pi");
   assert.deepEqual(block.signals, { traces: true, metrics: false, logs: false });
-  assert.equal("captureContent" in block, false, "content capture stays opt-in");
+  assert.equal(block.captureContent, "metadata_only");
+  assert.equal(buildPiOtelBlock(KEY, ENDPOINT).captureContent, "full");
   assert.equal(buildPiOtelBlock(KEY, ENDPOINT, true).captureContent, "full");
 });
 
@@ -55,6 +56,7 @@ test("writePiConfig creates the file 0600 and merges without touching other sett
   assert.equal(created.created, true);
   assert.equal(created.backupPath, null);
   assert.ok(created.wrote.includes("endpoint"));
+  assert.equal(JSON.parse(fs.readFileSync(p, "utf8")).otel.captureContent, "full");
   if (process.platform !== "win32") assert.equal(fs.statSync(p).mode & 0o777, 0o600);
 
   fs.writeFileSync(p, JSON.stringify({ theme: "dark", packages: ["npm:pi-otel"], otel: { sampleRatio: 0.5, captureContent: "no_tool_content" } }));
@@ -67,6 +69,10 @@ test("writePiConfig creates the file 0600 and merges without touching other sett
   assert.equal(onDisk.otel.sampleRatio, 0.5);
   assert.equal(onDisk.otel.captureContent, "no_tool_content", "a user's capture choice survives when enrich is off");
   assert.equal(onDisk.otel.enabled, true);
+
+  writePiConfig({ key: KEY, ingestEndpoint: ENDPOINT, configPath: p, enrich: false });
+  writePiConfig({ key: KEY, ingestEndpoint: ENDPOINT, configPath: p });
+  assert.equal(JSON.parse(fs.readFileSync(p, "utf8")).otel.captureContent, "metadata_only");
 
   fs.writeFileSync(p, "{ not json");
   assert.throws(() => writePiConfig({ key: KEY, ingestEndpoint: ENDPOINT, configPath: p }), /refusing to overwrite/);

@@ -6,13 +6,13 @@ This package builds directly from the shared public client source, with no runti
 dependency on the MCP server or its SDK.
 
 Run `npx -y @codetelemetry/connect --help`. Kiro, Cursor, Antigravity and Devin collection require Node 24.
-New `bootstrap` workspace setups enable prompt and tool-content capture by default;
-use `--no-enrich` to opt out. Saved choices survive resumption. Personal onboarding
-and repository-observation defaults are unchanged. See the repository README for
-privacy, client setup and service removal.
+Fresh setups turn on every supported telemetry variable: prompt and tool
+content, traces, metric session ids and, for Claude Code 2.1.269 and later, the
+checkout's GitHub origin (`OTEL_METRICS_INCLUDE_REPOSITORY`). Use `--no-enrich`
+to opt out of content capture. Saved content choices survive resumption. See the repository README for privacy, client
+setup and service removal.
 
-Kiro collects metadata only by default. `login --client kiro --enrich` also sends
-prompt text and supported tool arguments, with the same best-effort credential
+Kiro sends prompt text and supported tool arguments by default, with the same best-effort credential
 scrubbing as Cursor: a shell command that passes a secret as an argument is
 withheld whole, which also withholds harmless commands such as `psql -p 5432`.
 `--no-enrich` turns capture off again; with neither flag the stored choice is kept.

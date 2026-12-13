@@ -83,12 +83,10 @@ function rootKey(key: string): string {
   return key.split(".")[0];
 }
 
-/** The exporter (and optional enrich) lines this writer emits. */
-function ownedLines(key: string, ingestEndpoint: string, enrich: boolean): string[] {
+/** An omitted capture value preserves the existing prompt setting on merge. */
+function ownedLines(key: string, ingestEndpoint: string, capturePrompts?: boolean): string[] {
   const lines: string[] = [];
-  // Only ADD log_user_prompt under --enrich. Without it we neither add nor strip
-  // the flag: an existing `log_user_prompt = true` is the user's choice to keep.
-  if (enrich) lines.push("log_user_prompt = true");
+  if (capturePrompts !== undefined) lines.push(`log_user_prompt = ${capturePrompts}`);
   lines.push(
     exporterLine("exporter", "logs", key, ingestEndpoint),
     exporterLine("trace_exporter", "traces", key, ingestEndpoint),
@@ -101,8 +99,8 @@ function ownedLines(key: string, ingestEndpoint: string, enrich: boolean): strin
  * The `[otel]` section for a file that doesn't have one yet. Codex sends only the
  * signals that have an exporter key, so all three are always written.
  */
-export function buildOtelSection(key: string, ingestEndpoint: string, enrich: boolean): string {
-  return ["[otel]", ...ownedLines(key, ingestEndpoint, enrich)].join("\n");
+export function buildOtelSection(key: string, ingestEndpoint: string, capturePrompts = true): string {
+  return ["[otel]", ...ownedLines(key, ingestEndpoint, capturePrompts)].join("\n");
 }
 
 /**
@@ -110,9 +108,9 @@ export function buildOtelSection(key: string, ingestEndpoint: string, enrich: bo
  * defined twice — a TOML parse error) and re-append them, leaving every other line
  * where the user put it.
  */
-export function mergeOtelBody(body: string[], key: string, ingestEndpoint: string, enrich: boolean): string[] {
+export function mergeOtelBody(body: string[], key: string, ingestEndpoint: string, capturePrompts?: boolean): string[] {
   const replaced = new Set(OWNED_KEYS);
-  if (enrich) replaced.add("log_user_prompt");
+  if (capturePrompts !== undefined) replaced.add("log_user_prompt");
   // Drop every form of the keys we own — including an expanded
   // `exporter.otlp-http.endpoint = …`, which would otherwise survive and then
   // collide with the inline `exporter = { … }` we append (TOML rejects the
@@ -123,12 +121,12 @@ export function mergeOtelBody(body: string[], key: string, ingestEndpoint: strin
   });
   // Don't strand the user's trailing blank lines in the middle of the section.
   while (kept.length && kept[kept.length - 1].trim() === "") kept.pop();
-  return [...kept, ...ownedLines(key, ingestEndpoint, enrich)];
+  return [...kept, ...ownedLines(key, ingestEndpoint, capturePrompts)];
 }
 
 /** TOML keys the section sets (for model-safe/value-free reporting). */
-function sectionKeys(enrich: boolean): string[] {
-  return enrich ? ["log_user_prompt", ...OWNED_KEYS] : [...OWNED_KEYS];
+function sectionKeys(capturePrompts?: boolean): string[] {
+  return capturePrompts === undefined ? [...OWNED_KEYS] : ["log_user_prompt", ...OWNED_KEYS];
 }
 
 /**
@@ -302,6 +300,13 @@ export function writeCodexConfig(opts: CodexWriteOptions): WriteResult {
   else removeCodexRepositoryObservationHook(filePath);
 
   const section = findOtelSection(lines);
+  const priorBody = section ? lines.slice(section.start + 1, section.end) : [];
+  const hasCapturePolicy = priorBody.some(line => {
+    const key = keyOf(line);
+    return key !== null && ["log_user_prompt", ...OWNED_KEYS].includes(rootKey(key));
+  });
+  // Existing exporters without a prompt setting already use Codex's default (off).
+  const capturePrompts = opts.enrich ?? (hasCapturePolicy ? undefined : true);
 
   let out: string[];
   if (section === null) {
@@ -309,13 +314,13 @@ export function writeCodexConfig(opts: CodexWriteOptions): WriteResult {
     // the file belongs to whatever section precedes it; a fresh header is safe.
     // Drop the trailing empty element from a file ending in a newline so we don't
     // accumulate blank lines on repeat writes.
-    const fresh = buildOtelSection(key, opts.ingestEndpoint, !!opts.enrich).split("\n");
+    const fresh = buildOtelSection(key, opts.ingestEndpoint, capturePrompts).split("\n");
     const body = lines.length && lines[lines.length - 1] === "" ? lines.slice(0, -1) : lines;
     out = body.length ? [...body, "", ...fresh] : [...fresh];
   } else {
     // Merge into the existing [otel] section, leaving everything we don't own put.
     const { start, end } = section;
-    const merged = mergeOtelBody(lines.slice(start + 1, end), key, opts.ingestEndpoint, !!opts.enrich);
+    const merged = mergeOtelBody(priorBody, key, opts.ingestEndpoint, capturePrompts);
     out = [...lines.slice(0, start), lines[start], ...merged, ...lines.slice(end)];
   }
   // Always terminate with exactly one newline, in the file's own ending.
@@ -340,7 +345,7 @@ export function writeCodexConfig(opts: CodexWriteOptions): WriteResult {
 
   if (opts.repositoryObservation) installCodexRepositoryObservationHook(filePath);
 
-  return { path: filePath, wrote: sectionKeys(!!opts.enrich), backupPath, created: !existed };
+  return { path: filePath, wrote: sectionKeys(capturePrompts), backupPath, created: !existed };
 }
 
 /** The body lines of the `[otel]` section (empty when there is none). Both readers
