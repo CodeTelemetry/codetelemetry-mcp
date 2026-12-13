@@ -20,7 +20,7 @@ const node = "C:\\Program Files\\nodejs\\node.exe";
 const options = { key: "cot_synthetic_windows_test_0000000000", ingestEndpoint: "https://ingest.example.test",
   enrich: false, identity: false, checkFormat: false };
 function fixture(t: TestContext) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "CT Windows "));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "CT~1 Windows "));
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
   const runtimeSource = path.join(home, "source");
   fs.mkdirSync(runtimeSource);
@@ -64,6 +64,7 @@ test("Windows definitions use a scoped interactive task, literal paths and guard
 
 test("Windows hooks reject shell expansion, relative paths, devices and shares", () => {
   assert.ok(safeWindowsPath("C:\\Users\\Ada Lovelace\\hook.cmd"));
+  assert.ok(safeWindowsPath("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\hook.cmd"));
   for (const bad of ["..\\x", "\\\\server\\dir", "\\\\?\\C:\\x", "C:/../x", "C:/bad./x", "C:\\x:y", "C:\\x&y",
     "C:\\%USER%\\hook", "C:\\a!b", "C:\\x\"y", "C:\\x\ny", "C:\\$(whoami)"]) assert.equal(safeWindowsPath(bad), false, bad);
   assert.throws(() => hookCommand("C:\\data%TEMP%\\hook.cmd"));

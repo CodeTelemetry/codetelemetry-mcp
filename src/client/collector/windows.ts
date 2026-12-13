@@ -27,7 +27,8 @@ export function windowsPath(value: string): boolean {
 }
 
 export function safeWindowsPath(value: string): boolean {
-  return value.length <= 4096 && /^[A-Za-z]:[\\/][\p{L}\p{N}\p{M} ._@+\\/-]+$/u.test(value) &&
+  // Windows can expose the profile through an 8.3 alias such as RUNNER~1.
+  return value.length <= 4096 && /^[A-Za-z]:[\\/][\p{L}\p{N}\p{M} ._@+~\\/-]+$/u.test(value) &&
     !value.split(/[\\/]/).some(part => /[. ]$/.test(part));
 }
 
