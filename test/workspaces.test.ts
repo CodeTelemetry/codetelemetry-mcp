@@ -252,11 +252,24 @@ test("bootstrap pauses before config writes for funding and resumes publication 
   assert.ok(
     !fs
       .readFileSync(
-        path.join(repository, "codetelemetry-grader.tf.json"),
+        path.join(repository, "codetelemetry-grader.tf"),
         "utf8",
       )
       .includes(context.ingestKey),
   );
+  // An already-generated legacy resource is adopted on resume. Adding an
+  // HCL copy would declare the same Terraform address twice.
+  const hclPath = path.join(repository, "codetelemetry-grader.tf");
+  const legacyPath = hclPath + ".json";
+  fs.renameSync(hclPath, hclPath + ".saved");
+  fs.writeFileSync(legacyPath, JSON.stringify({
+    resource: { codetelemetry_grader_config: { instructions: { checks_json: JSON.stringify(plan.checks) } } },
+  }));
+  assert.equal((await bootstrapWorkspace({ name: context.name }, environment)).status, "ready");
+  assert.equal(fs.existsSync(hclPath), false);
+  fs.renameSync(hclPath + ".saved", hclPath);
+  await assert.rejects(() => bootstrapWorkspace({ name: context.name }, environment), /duplicate resource/);
+  fs.unlinkSync(legacyPath);
   await assert.rejects(
     () =>
       bootstrapWorkspace(

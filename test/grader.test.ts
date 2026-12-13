@@ -51,6 +51,9 @@ test("seed discovers instructions, scoped skills, nested scripts, targets and la
   assert.ok(result.candidates.every((candidate) => candidate.check.repositoryId === "example/repo"));
   const go = result.candidates.find((c) => c.command === "go test ./...")!;
   assert.equal(go.inferred, true);
+  assert.equal(go.check.name, "Unit tests · go test ./...");
+  assert.match(go.check.description!, /one successful run/);
+  assert.match(go.check.description!, /Inferred from go\/go.mod/);
   assert.deepEqual((go.check.matcherRule.include as any).all.slice(-2), [
     { field: "operation", operator: "equals", value: "test" },
     { field: "normalizedArguments", operator: "contains", value: ["<path>"] },
@@ -252,17 +255,19 @@ test("IaC artifacts detect repository context, preserve literal inputs, and neve
   f.write("infra/main.tf", "# existing Terraform");
   f.write("package.json", '{"scripts":{"test":"node --test"}}');
   const checks = seedGraderConfig({ root: f.root, features: "Tests" }).candidates.map(c => c.check);
-  checks[0]!.description = 'Literal ${file("/etc/passwd")} and %{if true}';
+  checks[0]!.description = 'Literal ${file("/etc/passwd")} and %{if true}, $${already} and $5';
   let requests = 0;
   const ctx: ToolContext = { session: new OnboardingSession(), fetchImpl: async () => { requests++; throw new Error("unexpected request"); } };
   const args = { repositoryPath: f.root, features: 'Tests ${literal}', checks };
   const result: any = await callTool("write_grader_config_artifact", args, ctx);
   assert.equal(result.ok, true);
   assert.equal(result.artifact.format, "terraform");
-  const json = JSON.parse(fs.readFileSync(result.artifact.path, "utf8"));
-  assert.equal(json.locals.codetelemetry_grader_requested_features, 'Tests $${literal}');
-  assert.match(json.resource.codetelemetry_grader_config.instructions.checks_json, /\$\$\{file/);
-  assert.match(json.resource.codetelemetry_grader_config.instructions.checks_json, /%%\{if/);
+  assert.equal(path.basename(result.artifact.path), "codetelemetry-grader.tf");
+  const hcl = fs.readFileSync(result.artifact.path, "utf8");
+  assert.match(hcl, /checks_json = jsonencode\(\[/);
+  assert.match(hcl, /codetelemetry_grader_requested_features = "Tests \$\$\{literal\}"/);
+  assert.match(hcl, /\$\$\{file/);
+  assert.match(hcl, /%%\{if/);
   const previous = fs.readFileSync(result.artifact.path, "utf8");
   assert.equal((await callTool("write_grader_config_artifact", args, ctx)).error, "artifact_exists");
   assert.equal(fs.readFileSync(result.artifact.path, "utf8"), previous);
@@ -273,11 +278,13 @@ test("IaC artifacts detect repository context, preserve literal inputs, and neve
   p.write("Pulumi.yaml", "runtime: python\nname: example\n");
   const pulumi: any = await callTool("write_grader_config_artifact", { ...args, repositoryPath: p.root }, ctx);
   assert.equal(pulumi.artifact.format, "pulumi");
-  const program = JSON.parse(fs.readFileSync(pulumi.artifact.path, "utf8"));
-  assert.equal(program.runtime, "yaml");
-  assert.equal(program.resources.grader.type, "codetelemetry:index/graderConfig:GraderConfig");
-  assert.match(program.resources.grader.properties.checksJson["fn::secret"], /\$\$\{file/);
-  assert.deepEqual(program.packages.codetelemetry.parameters, ["./bin/terraform-provider-codetelemetry"]);
+  const program = fs.readFileSync(pulumi.artifact.path, "utf8");
+  assert.match(program, /^runtime: yaml$/m);
+  assert.match(program, /type: codetelemetry:index\/graderConfig:GraderConfig/);
+  assert.match(program, /parameters: \["\.\/bin\/terraform-provider-codetelemetry"\]/);
+  const flow = program.split("        fn::secret:\n          fn::toJSON:\n")[1]!;
+  assert.deepEqual(JSON.parse(flow.replaceAll("$$", "$")), checks);
+
 });
 
 test("IaC artifacts require unambiguous context and refuse unsafe destinations and invalid checks", async (t) => {
