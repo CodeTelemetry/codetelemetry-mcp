@@ -51,12 +51,77 @@ test("seed discovers instructions, scoped skills, nested scripts, targets and la
   assert.ok(result.candidates.every((candidate) => candidate.check.repositoryId === "example/repo"));
   const go = result.candidates.find((c) => c.command === "go test ./...")!;
   assert.equal(go.inferred, true);
-  assert.deepEqual((go.check.matcherRule.include as any).all[0].all.slice(-2), [
+  assert.deepEqual((go.check.matcherRule.include as any).all.slice(-2), [
     { field: "operation", operator: "equals", value: "test" },
     { field: "normalizedArguments", operator: "contains", value: ["<path>"] },
   ]);
   assert.equal(fs.existsSync(path.join(f.root, "SHOULD_NOT_EXIST")), false);
   assert.ok(result.candidates.length > 10);
+});
+
+test("seeds omit checkout paths and do not grant duplicate package credit", (t) => {
+  const f = fixture(t);
+  f.write("Makefile", "build:\n\tmake check\n");
+  for (const pkg of ["alpha", "beta"]) {
+    f.write(pkg + "/package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
+  }
+  const seed = seedGraderConfig({ root: f.root, repositoryId: "demo", features: "Test and build" });
+  assert.equal(seed.candidates.length, 3);
+  assert(!JSON.stringify(seed.candidates).includes(f.root));
+  assert(!JSON.stringify(seed.candidates).includes("workingDirectory"));
+  const scripts = seed.candidates.filter(c => c.command === "npm run test");
+  assert.equal(scripts.length, 2);
+  assert(scripts.every(c => !c.check.enabled && c.check.repositoryId === "demo"));
+  assert(seed.warnings.some(w => w.includes("npm run test")));
+  const build = seed.candidates.find(c => c.command === "make build")!;
+  assert.equal(build.check.enabled, true);
+  assert.match(JSON.stringify(build.check.matcherRule.include), /operation/);
+});
+
+test("check changes can omit focus and use executed-test evidence", async () => {
+  const session = new OnboardingSession();
+  session.setKey("cot_" + "gradertestsynthetic0000000001", "pasted");
+  const sent: unknown[] = [];
+  const ctx: ToolContext = { session, endpointsOverride: { apiBase: "https://example.test" }, fetchImpl: async (url, init) => {
+    assert.equal(String(url), "https://example.test/api/agent/grader/configure");
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true, config: { warnings: [{ code: "client_recorded_field" }] } });
+  } };
+  const expectedRevision = "a".repeat(64);
+  const upsert = { expectedRevision, upsertChecks: [{ id: "unit", name: "Unit tests", category: "unit_test",
+    weight: 1, enabled: true, satisfactionMode: "successful", aggregationMode: "once", minimumOccurrences: 1,
+    evidenceRequirement: "tests_executed", matcherRule: { include: { field: "operation", operator: "equals", value: "test" } } }] };
+  const remove = { expectedRevision, removeCheckIds: ["unit"] };
+  for (const args of [upsert, remove, { ...remove, features: "new focus" }]) {
+    const result = await callTool("update_grader_config", args, ctx);
+    assert.equal(result.ok, true);
+    assert.deepEqual((result.config as any).warnings, [{ code: "client_recorded_field" }]);
+    assert.deepEqual(sent.at(-1), args);
+  }
+  for (const features of ["", "   ", null, 1, "a".repeat(4001)]) {
+    assert.equal((await callTool("update_grader_config", { ...remove, features }, ctx)).error, "bad_input");
+  }
+  assert.equal(sent.length, 3);
+});
+
+test("command preview validates input, requires a key and sends only the command", async () => {
+  const session = new OnboardingSession();
+  const commands = [{ executable: "task", operation: "build", packageScript: null, countsAsRun: true }];
+  let calls = 0;
+  const ctx: ToolContext = { session, endpointsOverride: { apiBase: "https://example.test" }, fetchImpl: async (url, init) => {
+    calls++;
+    assert.equal(String(url), "https://example.test/api/agent/grader/interpret");
+    assert.deepEqual(JSON.parse(String(init?.body)), { command: "task build" });
+    return Response.json({ ok: true, config: { commands } });
+  } };
+  const name = "interpret_grader_command";
+  assert.equal((await callTool(name, { command: "task build" }, ctx)).error, "no_key");
+  session.setKey("cot_" + "graderpreviewsynthetic00000001", "pasted");
+  for (const args of [{}, {command: " "}, {command: "x".repeat(1001)}, {command: "test", grader: "default"}]) {
+    assert.equal((await callTool(name, args, ctx)).error, "bad_input");
+  }
+  assert.deepEqual((await callTool(name, { command: "task build" }, ctx)).commands, commands);
+  assert.equal(calls, 1);
 });
 
 test("seed bounds malformed/oversized sources, skips links and never scans global skills implicitly", (t) => {

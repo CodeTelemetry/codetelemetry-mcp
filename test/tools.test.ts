@@ -37,6 +37,7 @@ test("registry exposes the documented tools with JSON-schema inputs", () => {
     "get_public_session",
     "get_session_performance",
     "import_history",
+    "interpret_grader_command",
     "interpret_session",
     "list_public_sessions",
     "list_published_sessions",

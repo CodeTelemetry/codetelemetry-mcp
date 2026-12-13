@@ -85,6 +85,16 @@ test("publish_session needs a key and an explicit acknowledgement", async () => 
     const ok: any = await callTool("publish_session", { sessionId: "s1", acknowledgePublic: true }, ctx);
     assert.equal(ok.publicId, PUBLIC_ID);
     assert.deepEqual(JSON.parse(m.seen.at(-1)!.body), { sessionId: "s1", acknowledgePublic: true });
+    const before = m.seen.length;
+    for (const grader of ["", "unknown", null]) {
+      assert.equal((await callTool("publish_session", { sessionId: "s1", grader, acknowledgePublic: true }, ctx)).error, "bad_input");
+    }
+    assert.equal(m.seen.length, before);
+    for (const grader of ["default", "g-0123456789ab"]) {
+      const args = { sessionId: "s1", service: "claude-code", grader, acknowledgePublic: true };
+      assert.equal((await callTool("publish_session", args, ctx)).ok, true);
+      assert.deepEqual(JSON.parse(m.seen.at(-1)!.body), args);
+    }
     assert.equal((await callTool("list_published_sessions", {}, ctx) as any).publications.length, 1);
     assert.equal((await callTool("unpublish_session", { publicId: PUBLIC_ID }, ctx) as any).unpublished, true);
     assert.ok(!JSON.stringify(ok).includes(KEY), "the key never enters a result");

@@ -101,17 +101,15 @@ export function seedGraderConfig(options: { root: string; features: string; skil
     if (seenCandidates.has(identity)) return;
     seenCandidates.add(identity);
     if (result.candidates.length >= MAX_CANDIDATES) { warn("Command candidate limit reached; narrow repositoryPath to inspect another package."); return; }
-    // A cwd restriction keeps identically named monorepo scripts distinct. The
-    // repositoryId, when supplied, is the server's repository identity.
-    const directory = path.dirname(file);
-    if (directory.length > 200) warn("Working-directory scope exceeds matcher limits; set repositoryId before saving.");
+    // A local checkout is not a recorded command field. Keep the source
+    // for review and disambiguate duplicate scripts after discovery.
     result.candidates.push({ source, command, inferred, check: {
       id: `seed-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`,
       name: `${source}: ${label}`.slice(0, 120), category: kind,
       description: `Seeded from ${source}. ${inferred ? "Conventional command; confirm project support." : "Declared project task."}`.slice(0, 500),
       weight: 1, satisfactionMode: "successful", minimumOccurrences: 1, aggregationMode: "once", enabled: true,
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
-      matcherRule: { include: { all: [matcher, ...(directory.length <= 200 ? [condition("workingDirectory", directory)] : [])] },
+      matcherRule: { include: matcher,
         exclude: { field: "normalizedArguments", operator: "contains", value: ["--watch", "--watchAll", "--collect-only", "--listTests", "--dry-run", "--no-run", "--help", "--version"] } },
     } });
   };
@@ -227,6 +225,22 @@ export function seedGraderConfig(options: { root: string; features: string; skil
     if (fs.realpathSync(absolute) !== absolute) throw new Error("skillPaths must not contain symbolic links");
     if (path.basename(absolute) !== "SKILL.md") throw new Error("skillPaths must name SKILL.md files");
     inspect(absolute);
+  }
+  // A single command cannot distinguish packages that do not report a
+  // directory. Keep an ambiguous seed from crediting all of them at once.
+  const groups = new Map<string, GraderSeed["candidates"]>();
+  for (const candidate of result.candidates) {
+    const key = JSON.stringify(candidate.check.matcherRule.include);
+    const group = groups.get(key) ?? [];
+    group.push(candidate);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    if (result.warnings.length < 12) result.warnings.push(
+      `Multiple sources match ${group[0]!.command}. Check the recorded package scope before enabling these candidates.`,
+    );
+    for (const { check } of group) check.enabled = false;
   }
   // MCP carries both a pretty text projection and structured content. Bound
   // both, including escaped/non-ASCII source text, before returning a useful
