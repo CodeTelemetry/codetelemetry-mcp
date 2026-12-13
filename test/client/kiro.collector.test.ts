@@ -42,7 +42,9 @@ test("append/partial lines and restart preserve exact spool bytes/key and acknow
     assert.deepEqual(requests[1], requests[0]);
     checkpoint = JSON.parse(await fs.readFile(path.join(f.stateDir, "checkpoint.json"), "utf8"));
     assert.equal(checkpoint.sessions[0].offset, Buffer.byteLength(user("prompt-first") + "\n"));
-    assert.equal(await fs.stat(path.join(f.stateDir, "checkpoint.json")).then(stat => stat.mode & 0o777), 0o600);
+    const checkpointStat = await fs.stat(path.join(f.stateDir, "checkpoint.json"));
+    assert.ok(checkpointStat.isFile());
+    if (process.platform !== "win32") assert.equal(checkpointStat.mode & 0o777, 0o600);
     await fs.appendFile(f.messages, user("prompt-partial").slice(30) + "\n");
     await collector.tick(); now += 1000; await collector.tick();
     assert.equal(requests.length, 3);

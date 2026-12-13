@@ -94,7 +94,7 @@ test("paths are quoted and escaped for each service manager; anything else is re
     assert.throws(() => renderCollectorService(CURSOR, "linux", command), /invalid Cursor service (path|argument)/);
     assert.throws(() => renderCollectorService(CURSOR, "darwin", command), /invalid Cursor service (path|argument)/);
   }
-  assert.throws(() => renderCollectorService(CURSOR, "win32", launcher), /Cursor background installation currently supports Linux and macOS/);
+  assert.throws(() => renderCollectorService(CURSOR, "freebsd", launcher), /Cursor background installation currently supports Linux, macOS and Windows/);
   for (const broken of [{marker: "two\nlines"}, {marker: "ends -- comment"}, {description: "x\n[Service]"}, {linuxName: "../escape.service"}, {linuxName: "name.timer"}, {macName: "com/escape"}]) {
     assert.throws(() => renderCollectorService({...CURSOR, ...broken}, "linux", launcher), /invalid Cursor service definition/);
     assert.throws(() => collectorUnitPath({...CURSOR, ...broken}, {home: "/home/dev", platform: "linux"}), /invalid Cursor service definition/);
@@ -108,7 +108,7 @@ test("Kiro's unit and plist text are byte-identical to the released ones", () =>
     "# CodeTelemetry Kiro V3 collector v1\n[Unit]\nDescription=CodeTelemetry Kiro V3 telemetry\nAfter=network.target\n\n[Service]\nType=simple\nExecStart=\"/opt/node dir/bin/node\" \"/home/a\\\"b/.local/share/codetelemetry/kiro-v3/runtime-0123456789abcdef/bin.js\" kiro collect --settings \"/home/a&b/100%%/it's <x>/$HOME/kiro-v3.json\"\nRestart=on-failure\nRestartSec=5\nUMask=0077\n\n[Install]\nWantedBy=default.target\n");
   assert.equal(renderKiroService("darwin", node, entry, config),
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<!-- CodeTelemetry Kiro V3 collector v1 -->\n<plist version=\"1.0\"><dict><key>Label</key><string>com.codetelemetry.kiro-v3</string><key>ProgramArguments</key><array><string>/opt/node dir/bin/node</string><string>/home/a&quot;b/.local/share/codetelemetry/kiro-v3/runtime-0123456789abcdef/bin.js</string><string>kiro</string><string>collect</string><string>--settings</string><string>/home/a&amp;b/100%/it&apos;s &lt;x&gt;/$HOME/kiro-v3.json</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>Umask</key><integer>63</integer></dict></plist>\n");
-  assert.throws(() => renderKiroService("win32", node, entry, config), {message: "Kiro background installation currently supports Linux and macOS; foreground collection remains available"});
+  assert.throws(() => renderKiroService("freebsd", node, entry, config), {message: "Kiro background installation currently supports Linux, macOS and Windows; foreground collection remains available"});
   for (const [n, e, c] of [["node", entry, config], [node, "bin.js", config], [node, entry, "kiro-v3.json"], [node, entry + "\n", config]]) {
     assert.throws(() => renderKiroService("linux", n, e, c), {message: "invalid Kiro service path"});
   }
@@ -209,10 +209,10 @@ test("install, start, stop and remove go through the injected runner and touch o
   assert.throws(() => stopCollectorService(CURSOR, loaded.host), /service manager refused/);
   assert.throws(() => stopCollectorService({...CURSOR, legacy: true}, idle.host), /service manager refused/);
 
-  const windows = recorder(home, "win32");
-  assert.throws(() => startCollectorService(CURSOR, windows.host), /Cursor background installation currently supports Linux and macOS/);
-  stopCollectorService(CURSOR, windows.host);
-  assert.deepEqual(windows.calls, []);
+  const unknown = recorder(home, "freebsd");
+  assert.throws(() => startCollectorService(CURSOR, unknown.host), /Cursor background installation currently supports Linux, macOS and Windows/);
+  stopCollectorService(CURSOR, unknown.host);
+  assert.deepEqual(unknown.calls, []);
 });
 
 test("a definition that is not ours is refused and left exactly as it was", t => {
@@ -250,9 +250,9 @@ test("the service manager probe uses the injected runner and never guesses", () 
   assert.deepEqual(collectorServiceManager(mac.host), {available: true, manager: "launchd"});
   assert.deepEqual(mac.calls, ["launchctl version"]);
   assert.deepEqual(collectorServiceManager(recorder("/home/dev", "darwin", () => true).host), {available: false, manager: "launchd"});
-  const windows = recorder("/home/dev", "win32");
-  assert.deepEqual(collectorServiceManager(windows.host), {available: false, manager: null});
-  assert.deepEqual(windows.calls, []);
+  const unknown = recorder("/home/dev", "freebsd");
+  assert.deepEqual(collectorServiceManager(unknown.host), {available: false, manager: null});
+  assert.deepEqual(unknown.calls, []);
 });
 
 test("the runtime copy is atomic, verified, and keeps only the current and the previous install", t => {

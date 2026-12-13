@@ -55,7 +55,7 @@ import {
 
 /** The @codetelemetry/connect release this source is published as. Keep it in
  *  step with packages/connect/package.json; a test fails when they differ. */
-export const CONNECT_VERSION = "0.8.3";
+export const CONNECT_VERSION = "0.9.0";
 
 type Parsed = { _: string[]; flags: Record<string, string | boolean> };
 
@@ -246,8 +246,8 @@ Cursor (--client cursor):
   \`login --client cursor\` (or \`<cot_key> --client cursor\`) adds eight entries to
   ~/.cursor/hooks.json (your other hooks are kept), installs a hook program
   and starts a background collector: a systemd user service on Linux, a
-  LaunchAgent on macOS. Requires Node.js 24 or newer. Verified on Linux. macOS
-  is in preview. Windows is not supported.
+  LaunchAgent on macOS or a per-user scheduled task on Windows.
+  Requires Node.js 24 or newer. Verified on Linux. macOS and Windows are in preview.
   Run it on the machine where the workspace lives: with Remote-SSH, WSL or a
   Dev Container, Cursor runs hooks on that host, not on your laptop.
   A new install sends prompt text, the reply and the model's reasoning for
@@ -296,10 +296,10 @@ Cursor (--client cursor):
 Antigravity and Devin (--client antigravity, --client devin):
   \`login --client antigravity\` adds one named entry to ~/.gemini/config/hooks.json,
   which the Antigravity App, IDE and CLI share. \`login --client devin\` adds
-  entries to the "hooks" key of ~/.config/devin/config.json, which Devin CLI and
-  Devin Desktop share. Your other hooks are kept. Each installs a hook program
+  entries to the "hooks" key of ~/.config/devin/config.json (on Windows,
+  %APPDATA%\\devin\\config.json), shared by Devin CLI and Desktop. Your other hooks are kept. Each installs a hook program
   and starts a background collector, as for Cursor. Requires Node.js 24 or newer
-  on Linux or macOS. Each session records its surface (App, IDE or CLI; CLI,
+  on Linux, macOS or Windows. Each session records its surface (App, IDE or CLI; CLI,
   Desktop or Cloud). Devin Cloud uses the CodeTelemetry Devin plugin instead.
   A new install sends prompt text, tool commands, tool output and error text,
   with tool names, outcomes, exit codes and sizes; --no-enrich keeps the

@@ -2,6 +2,7 @@
 // subcommands for the CLI and Desktop on this machine. Devin Cloud runs the
 // same hook program from the CodeTelemetry Devin plugin (./plugin.ts).
 
+import os from "node:os";
 import path from "node:path";
 import type { CollectorServiceSpec } from "../collector/service.ts";
 import type { ActivityClient } from "../hooks/client.ts";
@@ -17,6 +18,15 @@ export const DEVIN_SERVICE: CollectorServiceSpec = Object.freeze({
   restartSeconds: 60,
 });
 
+// Windows Devin resolves the roaming config directory, including profiles
+// redirected by Windows. An injected home must never edit the real profile.
+function devinDirectory(home: string): string {
+  if (process.platform !== "win32") return path.join(home, ".config", "devin");
+  const roaming = home === os.homedir() && process.env.APPDATA && path.isAbsolute(process.env.APPDATA)
+    ? process.env.APPDATA : path.join(home, "AppData", "Roaming");
+  return path.join(roaming, "devin");
+}
+
 export const DEVIN_CLIENT: ActivityClient = Object.freeze({
   id: "devin",
   label: "Devin",
@@ -26,8 +36,8 @@ export const DEVIN_CLIENT: ActivityClient = Object.freeze({
   service: DEVIN_SERVICE,
   source: DEVIN_HOOK_SOURCE,
   program: (opts: { stateDir: string; policy: { prompts: boolean; toolDetails: boolean } }) => devinHookProgram({ stateDir: opts.stateDir, policy: opts.policy }),
-  hooksFile: (home: string) => path.join(home, ".config", "devin", "config.json"),
-  agentDirectory: (home: string) => path.join(home, ".config", "devin"),
+  hooksFile: (home: string) => path.join(devinDirectory(home), "config.json"),
+  agentDirectory: devinDirectory,
   installHooks: (hooksFile: string, command: string) => installDevinHooks({ configFile: hooksFile, command }),
   removeHooks: (hooksFile: string) => removeDevinHooks({ configFile: hooksFile }),
   hooksState: (hooksFile: string, command?: string) => devinHooksState({ configFile: hooksFile, command }),

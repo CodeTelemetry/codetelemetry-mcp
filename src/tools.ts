@@ -146,7 +146,7 @@ const CLIENT_PROP = {
   type: "string",
   enum: [...ONBOARD_CLIENTS],
   description:
-    "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; Linux/macOS owned user service, Windows foreground); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`.",
+    "Which coding client to configure: claude → settings.json env block (default); codex → the [otel] section of ~/.codex/config.toml (Codex needs the literal key in the file — it does not expand ${VAR} placeholders); pi → the otel block of ~/.pi/agent/settings.json (pi also needs its exporter extension: `pi install npm:pi-otel`); kiro → a bounded local V3 transcript collector in a separate CodeTelemetry config (Node 24 required; per-user background collector on Linux, macOS and Windows); cursor is not configured by these tools: it needs hooks and a background collector, which the user installs by running `npx -y @codetelemetry/connect login --client cursor` on the machine where the workspace lives (status can read its settings); antigravity (App, IDE and CLI) and devin (CLI and Desktop) are installed the same way, with `login --client antigravity` or `login --client devin`.",
 };
 
 /** Cursor is installed by the Connect command, never by a tool call: the
@@ -155,7 +155,7 @@ const CURSOR_USE_CONNECT = {
   ok: false as const,
   error: "use_connect_cli",
   message:
-    "This tool does not set up Cursor. Ask the user to run `npx -y @codetelemetry/connect login --client cursor` in a terminal on the machine where the Cursor workspace lives (with Remote-SSH, WSL or a Dev Container that is the remote host, not the laptop). The command opens a browser to approve, adds eight hook entries to ~/.cursor/hooks.json, keeping the user's other hooks, and starts a background collector. A new install sends prompt text, the reply and reasoning of each turn, tool commands, tool output, file paths, the content of files read and written, the workspace path and the user's Cursor account email; --no-enrich turns everything but the email off and --no-identity turns the email off. An existing install keeps its stored choices unless a flag is passed. Requires Node.js 24 or newer on Linux or macOS. Afterwards, status with client \"cursor\" shows whether its settings are in place.",
+    "This tool does not set up Cursor. Ask the user to run `npx -y @codetelemetry/connect login --client cursor` in a terminal on the machine where the Cursor workspace lives (with Remote-SSH, WSL or a Dev Container that is the remote host, not the laptop). The command opens a browser to approve, adds eight hook entries to ~/.cursor/hooks.json, keeping the user's other hooks, and starts a background collector. A new install sends prompt text, the reply and reasoning of each turn, tool commands, tool output, file paths, the content of files read and written, the workspace path and the user's Cursor account email; --no-enrich turns everything but the email off and --no-identity turns the email off. An existing install keeps its stored choices unless a flag is passed. Requires Node.js 24 or newer on Linux, macOS or Windows. Afterwards, status with client \"cursor\" shows whether its settings are in place.",
 };
 
 /** Antigravity and Devin are installed the same way: hooks and a background service, by the user's own command. */
@@ -163,8 +163,8 @@ const activityUseConnect = (client: "antigravity" | "devin") => ({
   ok: false as const,
   error: "use_connect_cli",
   message: `This tool does not set up ${client === "antigravity" ? "Antigravity" : "Devin"}. Ask the user to run \`npx -y @codetelemetry/connect login --client ${client}\` in a terminal on the machine where the agent runs. ` +
-    `The command opens a browser to approve, adds CodeTelemetry hook entries to ${client === "antigravity" ? "~/.gemini/config/hooks.json (the App, IDE and CLI share it)" : "~/.config/devin/config.json (the CLI and Desktop share it)"}, keeping the user's other hooks, and starts a background collector. ` +
-    "A new install sends prompt text, tool commands, tool output and error text; --no-enrich keeps tool names, outcomes, exit codes and sizes only. Requires Node.js 24 or newer on Linux or macOS." +
+    `The command opens a browser to approve, adds CodeTelemetry hook entries to ${client === "antigravity" ? "~/.gemini/config/hooks.json (the App, IDE and CLI share it)" : "~/.config/devin/config.json (%APPDATA%\\devin\\config.json on Windows, shared by CLI and Desktop)"}, keeping the user's other hooks, and starts a background collector. ` +
+    "A new install sends prompt text, tool commands, tool output and error text; --no-enrich keeps tool names, outcomes, exit codes and sizes only. Requires Node.js 24 or newer on Linux, macOS or Windows." +
     (client === "devin" ? " Devin Cloud sessions use the CodeTelemetry Devin plugin instead." : ""),
 });
 

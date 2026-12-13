@@ -19,7 +19,7 @@ withheld whole, which also withholds harmless commands such as `psql -p 5432`.
 
 ## Organization projects
 
-Use `npx -y @codetelemetry/connect@0.8.3 join --organization-id tm_example --client codex --project .`
+Use `npx -y @codetelemetry/connect@0.9.0 join --organization-id tm_example --client codex --project .`
 from the project you choose, or use `--client claude`. Approve the displayed existing
 organization and follow the saved workspace's launch instructions. New connections
 capture prompts and supported tool content; `--no-enrich` opts out on new setup.
@@ -36,9 +36,15 @@ expires after 24 hours. Existing import deduplication and resumability still app
 `npx -y @codetelemetry/connect login --client cursor` adds eight entries to
 `~/.cursor/hooks.json` (your other hooks are kept), installs a hook program and
 starts a background collector: a systemd user service on Linux, a LaunchAgent on
-macOS. Run it on the machine where the workspace lives; with Remote-SSH, WSL or a
+macOS or a per-user scheduled task on Windows. Run it on the machine where the workspace lives; with Remote-SSH, WSL or a
 Dev Container, Cursor runs hooks on that host. Requires Node.js 24 or newer.
-Verified on Linux. macOS is in preview. Windows is not supported.
+Verified on Linux. macOS and Windows are in preview.
+
+On native Windows, use Node.js 24 or newer and run `npx.cmd -y @codetelemetry/connect login --client cursor`
+in PowerShell. Substitute `antigravity`, `devin` or `kiro` to install each additional collector.
+Connect starts a task for the signed-in user immediately and at subsequent sign-ins.
+Use `npx.cmd -y @codetelemetry/connect cursor status --json` to check delivery.
+The `disable`, `enable` and `uninstall` subcommands manage that client's task.
 
 A new install sends prompt text, the reply and the model's reasoning for each
 turn, tool commands, tool output, the error text of a failed call, file paths, the
@@ -64,7 +70,7 @@ manager, and a `hooks.json` that must be edited by hand.
 
 `login --client antigravity` adds one named entry to `~/.gemini/config/hooks.json`
 (the Antigravity App, IDE and CLI share it); `login --client devin` adds entries to
-`~/.config/devin/config.json` (Devin CLI and Desktop share it). Your other hooks are
+`~/.config/devin/config.json` (on Windows, `%APPDATA%\devin\config.json`) (Devin CLI and Desktop share it). Your other hooks are
 kept. Each installs a hook program and a background collector, as for Cursor, and
 each session records its surface. Devin Cloud uses the CodeTelemetry Devin plugin
 (`devin plugin build <dir>`). `antigravity|devin status`, `disable`, `enable`,

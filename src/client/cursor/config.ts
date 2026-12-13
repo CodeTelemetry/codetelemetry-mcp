@@ -3,6 +3,7 @@
 // network settings recorded at install. Nothing here reads or writes Cursor's
 // own directory; hooksFile.ts owns the single edit made there.
 
+import { hookCommand, safeWindowsPath, windowsPath } from "../collector/windows.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,11 +50,11 @@ export type CursorConfig = {
 
 /** cursor-agent runs a hook command through a shell without quoting, so the
  *  paths Connect installs under are limited to characters no shell splits or
- *  expands. A home directory with a space fails this. */
+ *  expands. Windows uses a quoted drive path. */
 const SAFE_PATH = /^\/[A-Za-z0-9._/@+-]*$/;
 
 export function isSafeCursorPath(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 4096 && SAFE_PATH.test(value);
+  return typeof value === "string" && value.length <= 4096 && (process.platform === "win32" ? safeWindowsPath(value) : SAFE_PATH.test(value));
 }
 
 /** Default locations. Every one derives from `home`, so tests and the service
@@ -76,18 +77,21 @@ export function cursorPaths(home: string = os.homedir()) {
  *  beside it for `beforeReadFile`, whose command answers Cursor, and the
  *  launcher itself for every other event. */
 export function cursorHookCommand(event: string, command: string): string {
-  return event === "beforeReadFile" ? path.join(path.dirname(command), "hook-read.sh") : command;
+  if (event !== "beforeReadFile") return hookCommand(command);
+  return windowsPath(command)
+    ? hookCommand(path.win32.join(path.win32.dirname(command), "hook-read.cmd"))
+    : path.join(path.dirname(command), "hook-read.sh");
 }
 
 /** The owned executables. `hook` is the command written to hooks.json, and
  *  `readHook` the one written under `beforeReadFile`. */
 export function cursorShareFiles(shareDir: string) {
-  const hook = path.join(shareDir, "hook.sh");
+  const hook = path.join(shareDir, windowsPath(shareDir) ? "hook.cmd" : "hook.sh");
   return {
     hook,
-    readHook: cursorHookCommand("beforeReadFile", hook),
+    readHook: path.join(shareDir, windowsPath(shareDir) ? "hook-read.cmd" : "hook-read.sh"),
     hookProgram: path.join(shareDir, "hook.cjs"),
-    collectorLauncher: path.join(shareDir, "collector.sh"),
+    collectorLauncher: path.join(shareDir, windowsPath(shareDir) ? "collector.cjs" : "collector.sh"),
   };
 }
 
@@ -263,7 +267,7 @@ export function cursorNodePaths(opts: { execPath?: string; env?: NodeJS.ProcessE
   const lookup = (opts.env ?? process.env).PATH ?? "";
   for (const directory of lookup.split(path.delimiter).slice(0, 256)) {
     if (!path.isAbsolute(directory)) continue;
-    const candidate = path.join(directory, "node");
+    const candidate = path.join(directory, process.platform === "win32" ? "node.exe" : "node");
     try {
       fs.accessSync(candidate, fs.constants.X_OK);
       if (!fs.statSync(candidate).isFile()) continue;

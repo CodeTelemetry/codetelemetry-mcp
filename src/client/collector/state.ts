@@ -11,7 +11,10 @@ import { randomUUID } from "node:crypto";
  * oversized file or malformed JSON is an error, never a silent reset. */
 export async function readBoundedJson(file: string, maxBytes: number, label = "Collector"): Promise<unknown | null> {
   let handle: Awaited<ReturnType<typeof fs.open>>;
-  try {handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));}
+  try {
+    if (process.platform === "win32" && (await fs.lstat(file)).isSymbolicLink()) throw new Error("linked state");
+    handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  }
   catch (error) {if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw new Error(`${label} state file is unreadable`);}
   try {
     const stat = await handle.stat();

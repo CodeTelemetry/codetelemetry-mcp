@@ -12,6 +12,7 @@ import path from "node:path";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "cot-test-home-"));
 process.env.HOME = home; // os.homedir() on POSIX
 process.env.USERPROFILE = home; // os.homedir() on Windows
+if (process.platform === "win32") process.env.APPDATA = path.join(home, "AppData", "Roaming");
 process.env.CODEX_HOME = path.join(home, ".codex"); // an inherited CODEX_HOME would win over the home default
 // Claude Code's own relocation and identity overrides would point the history
 // importer (projects, ~/.claude.json identity, settings) back at real files.

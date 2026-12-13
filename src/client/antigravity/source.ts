@@ -44,15 +44,20 @@ function surfaceOf(file) {
 }
 function transcriptPath(value) {
   if (typeof value !== "string" || value.length > 4096 || value.indexOf("\u0000") >= 0) return null;
-  if (value.indexOf("~/") === 0 && typeof process.env.HOME === "string") value = process.env.HOME + value.slice(1);
+  var windows = process.platform === "win32", home = windows ? process.env.USERPROFILE : process.env.HOME;
+  if (windows) value = value.replace(/\\/g, "/");
+  if (value.indexOf("~/") === 0 && typeof home === "string") value = home + value.slice(1);
+  if (windows) value = value.replace(/\\/g, "/");
   // Antigravity names transcript_full.jsonl; its docs name transcript.jsonl beside it.
-  return /^\//.test(value) && /\/transcript(?:_full)?\.jsonl$/.test(value) ? value : null;
+  return (windows ? /^[A-Za-z]:\/[^:]+$/.test(value) : /^\//.test(value)) && /\/transcript(?:_full)?\.jsonl$/.test(value) ? value : null;
 }
 // The transcript's last records, oldest first, from a bounded read of its end.
 // Never through a link, never waiting on a FIFO put in its place.
 function tail(file) {
   var c = fs.constants, fd, out = [];
-  try { fd = fs.openSync(file, c.O_RDONLY | (c.O_NOFOLLOW || 0) | (c.O_NONBLOCK || 0)); } catch (error) { return out; }
+  try {
+    if (process.platform === "win32" && !fs.lstatSync(file).isFile()) return out;
+    fd = fs.openSync(file, c.O_RDONLY | (c.O_NOFOLLOW || 0) | (c.O_NONBLOCK || 0)); } catch (error) { return out; }
   try {
     var stat = fs.fstatSync(fd);
     if (!stat.isFile()) return out;
@@ -63,7 +68,7 @@ function tail(file) {
     for (var i = Math.max(0, lines.length - LIMITS.transcriptRecords); i < lines.length; i++) {
       if (!lines[i]) continue;
       try {
-        var record = JSON.parse(lines[i]);
+        var record = JSON.parse(lines[i].replace(/^\uFEFF/, ""));
         if (isObject(record) && isInteger(record.step_index) && record.step_index >= 0) out.push(record);
       } catch (error) {}
     }
@@ -109,7 +114,7 @@ function capture(input) {
     step = steps[i];
     if (step.type !== "USER_INPUT" || step.source !== "USER_EXPLICIT" || step.step_index <= written) continue;
     if (step.step_index > highest) highest = step.step_index;
-    var match = REQUEST.exec(typeof step.content === "string" ? step.content : "");
+    var match = REQUEST.exec(typeof step.content === "string" ? step.content.replace(/\r\n/g, "\n") : "");
     var prompt = { step_index: step.step_index, surface: surface };
     if (match) {
       prompt.prompt_length = match[1].length;
@@ -131,7 +136,7 @@ function capture(input) {
     else if (step.step_index < index && step.type === "USER_INPUT" && step.source === "USER_EXPLICIT" && step.step_index > latest) latest = step.step_index;
   }
   if (latest >= 0) tool.prompt_step = latest;
-  var body = own && typeof own.content === "string" ? own.content : "", output;
+  var body = own && typeof own.content === "string" ? own.content.replace(/\r\n/g, "\n") : "", output;
   if (own) text(tool, "step_status", own.status, 32);
   var exit = EXIT.exec(body);
   if (exit) tool.exit_code = Number(exit[1]);

@@ -5,6 +5,7 @@
 // read. The program runs inside the editor's hot path: it is bounded, makes no
 // network call and can only exit 0.
 
+import { windowsCollector, windowsHook, windowsPath } from "../collector/windows.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { ContentPolicy } from "../import/model.ts";
@@ -531,6 +532,8 @@ export const CURSOR_READ_RESPONSE = '{"permission":"allow"}';
  *  set to "only" there is nothing to record (file content is not captured), and
  *  the launcher ends there without starting an interpreter. */
 export function cursorHookLauncher(opts: { stateDir: string; program: string; node: CursorNode; allow?: boolean | "only" }): string {
+  if (windowsPath(opts.program)) return windowsHook({ marker: CURSOR_FILE_MARKER, node: opts.node,
+    response: opts.allow ? CURSOR_READ_RESPONSE : undefined, only: opts.allow === "only" });
   if (opts.allow === "only") {
     return [
       "#!/bin/sh",
@@ -592,6 +595,7 @@ export const CURSOR_EARLY_EXIT_SECONDS = 10;
 export function cursorCollectorLauncher(opts: {
   stateDir: string; node: CursorNode; entry: string; configPath: string; network?: CursorNetwork; retrySeconds?: number; failureSeconds?: number;
 }): string {
+  if (windowsPath(opts.entry)) return windowsCollector({ ...opts, client: "cursor", marker: CURSOR_FILE_MARKER });
   const retrySeconds = opts.retrySeconds ?? 300, failureSeconds = opts.failureSeconds ?? 60;
   if ([retrySeconds, failureSeconds].some(seconds => !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600)) throw new Error("invalid Cursor collector retry wait");
   const network = opts.network ?? {};
@@ -648,7 +652,7 @@ function writeOwned(file: string, body: string): boolean {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   if (stat?.isDirectory()) throw new Error(`refusing to replace ${file}: it is a directory`);
-  if (stat?.isFile() && (stat.mode & 0o777) === 0o700 && stat.size === Buffer.byteLength(body) &&
+  if (stat?.isFile() && (process.platform === "win32" || (stat.mode & 0o777) === 0o700) && stat.size === Buffer.byteLength(body) &&
     fs.readFileSync(file, "utf8") === body) return false;
   writeCursorFileAtomic(file, body, 0o700);
   return true;

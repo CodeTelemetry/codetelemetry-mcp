@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.14.0", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.15.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.3 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.9.0 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.9.0 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.9.0 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -202,8 +202,34 @@ npx -y @codetelemetry/connect login --client cursor
 Run it on the machine where the workspace lives. With Remote-SSH, WSL or a Dev
 Container that is the remote host, the WSL distribution or the container, not your
 laptop: Cursor reads `~/.cursor/hooks.json` and runs hooks there. It requires
-Node.js 24 or newer. Verified on Linux. macOS is in preview. Windows is not
-supported: the command refuses to install there.
+Node.js 24 or newer. Verified on Linux. macOS and Windows are in preview.
+
+### Native Windows
+
+Use PowerShell with Node.js 24 or newer. Run the login command for each client
+you use. Add `--no-enrich` for metadata only.
+
+```powershell
+npx.cmd -y @codetelemetry/connect login --client cursor
+npx.cmd -y @codetelemetry/connect login --client antigravity
+npx.cmd -y @codetelemetry/connect login --client devin
+npx.cmd -y @codetelemetry/connect login --client kiro
+npx.cmd -y @codetelemetry/connect cursor status --json
+```
+
+Each collector uses a separate Windows Task Scheduler task, started immediately
+and at sign-in with your normal user permissions. The collector runs while
+you are signed in. Its definition under `~/.config/codetelemetry/tasks/`
+contains paths only. The ingest key stays in your private settings file.
+Use a local user profile on a drive letter. Spaces are supported. Hook paths
+with shell metacharacters, device paths or network shares are refused. Windows
+uses `hook.cmd` (plus `hook-read.cmd` for Cursor) and `collector.cjs` for the
+three hook-based clients. They can use `--hooks-only` if Task Scheduler is
+unavailable. Kiro can also run in the foreground with `kiro collect`.
+For each client, `disable` stops the task, `enable` restarts it and `uninstall`
+removes it. Use `status --json` to check the collector and delivery health.
+
+### Cursor installation
 
 The command checks the machine before it requests a key: the platform, the Node.js
 version, a per-user service manager, the paths it would use, and whether
@@ -211,7 +237,7 @@ version, a per-user service manager, the paths it would use, and whether
 nothing. After approval it asks the ingest endpoint whether it accepts Cursor
 records, and stores nothing when the answer is no. Then, in this order, it writes
 its settings, installs the hook program, starts the collector (a systemd user
-service on Linux, a LaunchAgent on macOS) and adds one entry under each of eight
+service on Linux, a LaunchAgent on macOS or a task on Windows) and adds one entry under each of eight
 events in `~/.cursor/hooks.json`. Your other hooks are kept, and the file is copied
 once to `hooks.json.codetelemetry-backup` before the first edit. An install that
 fails part-way removes what it wrote, or puts the previous installation back. The
@@ -268,7 +294,7 @@ supported, and Connect does not detect one.
 
 | Path | Holds |
 | --- | --- |
-| `~/.config/codetelemetry/cursor-hooks-v1.json` (and `.previous`) | settings and the ingest key in plain text, mode 0600 |
+| `~/.config/codetelemetry/cursor-hooks-v1.json` (and `.previous`) | settings and the ingest key in plain text, mode 0600 on POSIX |
 | `~/.local/share/codetelemetry/cursor-hooks-v1/` | `hook.sh`, `hook-read.sh`, `hook.cjs`, `collector.sh` and the collector's own copy of Connect |
 | `~/.local/state/codetelemetry/cursor-hooks-v1/` | the spool, the batch being sent, refused batches and collector state; these hold prompt and reply text, commands, tool output and file content unless you installed with `--no-enrich` |
 | `~/.config/systemd/user/codetelemetry-cursor-hooks.service` or `~/Library/LaunchAgents/com.codetelemetry.cursor-hooks.plist` | the collector service |
@@ -326,7 +352,7 @@ npx -y @codetelemetry/connect login --client devin
   reads the end of the conversation's transcript: each prompt is one transcript step,
   so the same text sent twice counts twice, and a command's outcome is the exit code
   its own step records.
-- **Devin**: entries under `hooks` in `~/.config/devin/config.json`, which Devin CLI
+- **Devin**: entries under `hooks` in `~/.config/devin/config.json` (on Windows, `%APPDATA%\devin\config.json`), which Devin CLI
   and Devin Desktop share (`UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`).
   A shell command's outcome is the exit code Devin appends to its output, and a call
   that reports no result is recorded as a call without one.
@@ -940,8 +966,8 @@ client did not have yet.
 Kiro uses `codetelemetry-connect login --client kiro` and requires Node 24.
 `kiro status`, `kiro disable`, and `kiro uninstall` inspect or stop its owned service.
 Kiro reads prompt text and supported tool arguments from local V3 transcripts on
-fresh setups; `--no-enrich` turns both off. Linux/macOS support an owned
-user service; Windows uses foreground `kiro collect`. Configuration lives separately
+fresh setups; `--no-enrich` turns both off. Linux, macOS and Windows support a per-user
+background collector. Configuration lives separately
 from Kiro itself. Checkpoints and owned runtime files survive service removal.
 
 With content capture on, Kiro sends prompt text and the arguments of shell, read, write and
