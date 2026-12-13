@@ -193,7 +193,8 @@ test("buildOtelSection: three per-signal exporters, single-line inline tables", 
     assert.ok(line!.includes(`${ENDPOINT}/v1/${signal}`), `${kind} → /v1/${signal}`);
     assert.ok(line!.includes(`Bearer ${KEY}`));
   }
-  assert.ok(!s.includes("log_user_prompt"));
+  assert.match(s, /log_user_prompt = false/);
+  assert.match(buildOtelSection(KEY, ENDPOINT), /log_user_prompt = true/);
   assert.ok(buildOtelSection(KEY, ENDPOINT, true).includes("log_user_prompt = true"));
 });
 
@@ -202,12 +203,12 @@ test("writeCodexConfig creates the file; wrote is key NAMES, never the secret", 
   const r = writeCodexConfig({ repositoryObservation: true, key: KEY, ingestEndpoint: ENDPOINT, configPath: p });
   assert.equal(r.created, true);
   assert.equal(r.backupPath, null);
-  assert.deepEqual(r.wrote, ["exporter", "trace_exporter", "metrics_exporter"]);
+  assert.deepEqual(r.wrote, ["log_user_prompt", "exporter", "trace_exporter", "metrics_exporter"]);
   assert.ok(!JSON.stringify(r.wrote).includes("cot_"));
   assert.ok(fs.readFileSync(p, "utf8").includes(`Bearer ${KEY}`));
 });
 
-test("default Codex connect installs privacy-safe start, prompt, and post-tool repository observations", () => {
+test("Codex connect installs start, prompt, and post-tool repository observations with capture off", () => {
   const p = tmpCodexPath();
   const directory = path.dirname(p);
   fs.mkdirSync(directory, { recursive: true });
@@ -218,8 +219,9 @@ test("default Codex connect installs privacy-safe start, prompt, and post-tool r
     },
   }));
 
-  writeCodexConfig({ repositoryObservation: true, key: KEY, ingestEndpoint: ENDPOINT, configPath: p });
-  writeCodexConfig({ repositoryObservation: true, key: KEY, ingestEndpoint: ENDPOINT, configPath: p });
+  const options = { repositoryObservation: true, key: KEY, ingestEndpoint: ENDPOINT, configPath: p };
+  writeCodexConfig({ ...options, enrich: false });
+  writeCodexConfig(options);
 
   const hooks = JSON.parse(fs.readFileSync(path.join(directory, CODEX_HOOKS_FILE), "utf8"));
   assert.equal(hooks.description, "keep");
@@ -237,8 +239,7 @@ test("default Codex connect installs privacy-safe start, prompt, and post-tool r
   assert.match(source, /codetelemetry\.repository_observed/);
   assert.match(source, /const codexConfigPath = /);
   assert.ok(!source.includes(KEY), "the hook reads the live config instead of copying its bearer key");
-  assert.ok(!fs.readFileSync(p, "utf8").includes("log_user_prompt"),
-    "repository identity does not opt into prompt capture");
+  assert.match(fs.readFileSync(p, "utf8"), /log_user_prompt = false/);
 });
 
 test("repository hook couples credentials to their endpoint source", async () => {
@@ -782,10 +783,22 @@ test("writeCodexConfig --enrich sets log_user_prompt exactly once", () => {
   assert.ok(out.includes('environment = "keep"'));
 });
 
-test("writeCodexConfig without --enrich never enables prompt capture on its own", () => {
+test("fresh Codex telemetry captures prompts and legacy exporters keep their implicit choice", () => {
   const p = tmpCodexPath();
-  writeCodexConfig({ repositoryObservation: true, key: KEY, ingestEndpoint: ENDPOINT, configPath: p });
-  assert.ok(!fs.readFileSync(p, "utf8").includes("log_user_prompt"));
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const options = { key: KEY, ingestEndpoint: ENDPOINT, configPath: p };
+  fs.writeFileSync(p, '[otel]\nenvironment = "local"\n');
+  writeCodexConfig(options);
+  assert.match(fs.readFileSync(p, "utf8"), /log_user_prompt = true/);
+
+  fs.writeFileSync(p, '[otel]\nexporter = "none"\n');
+  writeCodexConfig(options);
+  assert.doesNotMatch(fs.readFileSync(p, "utf8"), /log_user_prompt/);
+
+  writeCodexConfig({ ...options, enrich: true });
+  writeCodexConfig({ ...options, enrich: false });
+  writeCodexConfig(options);
+  assert.deepEqual(fs.readFileSync(p, "utf8").match(/log_user_prompt = .+/g), ["log_user_prompt = false"]);
 });
 
 test("writeCodexConfig refuses [otel.*] sub-tables it can't merge", () => {

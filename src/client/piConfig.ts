@@ -17,7 +17,7 @@
 //    metrics carry no session id and its logs are session start/end markers;
 //    the spans are the whole product surface (schema/112 derives rows from them);
 //  - `captureContent`: "metadata_only" (pi-otel's default) | "no_tool_content" |
-//    "full". `enrich` asks for "full" and stays opt-in, like every other client;
+//    "full". New setups capture everything with "full";
 //  - the explicit port satisfies pi's `/otel` doctor probe, which refuses to
 //    assume a default port.
 
@@ -42,8 +42,9 @@ export function piTracesEndpoint(ingestEndpoint: string): string {
   return `${url.protocol}//${url.hostname}:${port}${base}/v1/traces`;
 }
 
-/** The traces-only exporter block pi-otel reads. */
-export function buildPiOtelBlock(key: string, ingestEndpoint: string, enrich: boolean): Record<string, unknown> {
+type PiContent = "metadata_only" | "no_tool_content" | "full";
+
+function piExporter(key: string, ingestEndpoint: string): Record<string, unknown> {
   return {
     enabled: true,
     endpoint: piTracesEndpoint(ingestEndpoint),
@@ -51,8 +52,13 @@ export function buildPiOtelBlock(key: string, ingestEndpoint: string, enrich: bo
     headers: { Authorization: `Bearer ${key}` },
     serviceName: "pi",
     signals: { traces: true, metrics: false, logs: false },
-    ...(enrich ? { captureContent: "full" } : {}),
   };
+}
+
+/** The traces-only exporter block for a new pi-otel connection. */
+export function buildPiOtelBlock(key: string, ingestEndpoint: string, enrich?: boolean): Record<string, unknown> {
+  const captureContent: PiContent = enrich === false ? "metadata_only" : "full";
+  return { ...piExporter(key, ingestEndpoint), captureContent };
 }
 
 type SettingsObject = Record<string, unknown>;
@@ -100,10 +106,16 @@ export type PiWriteOptions = {
 
 export function writePiConfig(opts: PiWriteOptions): PiWriteResult {
   const key = assertKey(opts.key);
-  const otel = buildPiOtelBlock(key, opts.ingestEndpoint, !!opts.enrich);
   const filePath = path.resolve(opts.configPath);
   const existed = fs.existsSync(filePath);
-  const merged = mergePiSettings(readJson(filePath), otel);
+  const existing = readJson(filePath);
+  const prior = existing.otel;
+  const hasCapturePolicy = prior && typeof prior === "object" &&
+    ("captureContent" in prior || "endpoint" in prior || "enabled" in prior);
+  const otel = opts.enrich === undefined && hasCapturePolicy
+    ? piExporter(key, opts.ingestEndpoint)
+    : buildPiOtelBlock(key, opts.ingestEndpoint, opts.enrich);
+  const merged = mergePiSettings(existing, otel);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   let backupPath: string | null = null;
   if (existed && opts.backup !== false) {

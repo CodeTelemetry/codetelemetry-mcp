@@ -9,7 +9,7 @@ import { repositoryHookSource, quotedCommand, REPOSITORY_HOOK_FILE, REPOSITORY_H
 import { looksLikeKey } from "./keys.ts";
 import type { KeyScope } from "./connectivity.ts";
 
-export const WORKSPACE_MCP_PACKAGE = "@codetelemetry/mcp@0.13.0";
+export const WORKSPACE_MCP_PACKAGE = "@codetelemetry/mcp@0.14.0";
 export const MAX_WORKSPACE_BYTES = 64 * 1024;
 export const MAX_WORKSPACES = 64;
 const isContextFile = (name: string): boolean =>
@@ -242,16 +242,7 @@ export function writeCodexWorkspaceProfile(
         "The Codex workspace profile is not managed by CodeTelemetry; choose a different context name.",
       );
   }
-  let text =
-    marker +
-    buildOtelSection(
-      context.ingestKey,
-      context.ingestEndpoint,
-      enrich,
-    ) +
-    "\n";
-  if (!enrich)
-    text = text.replace("[otel]\n", "[otel]\nlog_user_prompt = false\n");
+  let text = marker + buildOtelSection(context.ingestKey, context.ingestEndpoint, enrich) + "\n";
   if (options.repositoryObservation) {
     const hookPath = path.join(workspaceHome(), `${context.name}.hook.cjs`);
     writeWorkspaceText(

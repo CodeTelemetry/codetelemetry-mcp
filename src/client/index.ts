@@ -11,6 +11,9 @@ export {
 export {
   baseEnv,
   enrichEnv,
+  telemetryEnv,
+  contentEnv,
+  CONTENT_FLAGS,
   buildEnvBlock,
   mergeSettings,
   writeSettings,

@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.13.0", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.14.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.2 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.8.3 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.2 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.8.2 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -379,13 +379,14 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
 | `save_grader_draft` | Save selected backtested candidates with revision protection, to the default Grader or the one `grader` names; preserves unrelated checks and does not publish. |
 | `get_grader_config` | Read a page of the workspace's Grader draft, its revision, and published version. Lists the workspace's Graders; `grader` reads one other than the default. |
-| `update_grader_config` | Add, update, or remove selected draft checks while preserving others. Records the user's requested instruction features and rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
+| `interpret_grader_command` | Preview how the service will record a shell command without executing it. Use an example without credentials or private arguments. |
+| `update_grader_config` | Add, update, or remove selected draft checks. Omit `features` to keep the existing focus. Review `config.warnings` before publishing. The server rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
 | `get_github_pr_gate` | Read the workspace's GitHub PR gate as its settings page shows it: the policy, trusted repositories, the GitHub Actions workflow file to commit, the check to require, outstanding steps, and recent decisions. |
 | `configure_github_pr_gate` | Set up or change the GitHub PR gate: trust repositories (`owner/repo` or `owner/*`), set the policy, enable it. Once the gate is on, a change that loosens it is refused (`requires_dashboard`) and the user makes it on the settings page. No GitHub token is involved: the workflow authenticates with GitHub's own OIDC token. |
 | `list_public_sessions` | List CodeTelemetry's public sample sessions. Needs no sign-in or key. |
 | `get_public_session` | Summary of one public session: a sample, or a session its owner published (`pub_…` id). Needs no sign-in or key, and never sends a held key. |
 | `read_public_session_events` | A bounded page (max 50) of a public session's recorded events. Samples page by `position`/`limit`/`kinds`; published sessions take `read_session_events` paging, after the owner's privacy filter. Needs no sign-in or key. |
-| `publish_session` | Make one of your sessions readable by anyone holding the returned `pub_…` id. Requires `acknowledgePublic: true`; idempotent; at most 20 public sessions per owner. |
+| `publish_session` | Make one of your sessions readable by anyone holding the returned `pub_…` id. Requires `acknowledgePublic: true`. Pass `grader` as `default` or a named Grader ID to share a snapshot of the score, checks and evidence. A refresh without a Grader keeps the previous reading. Each owner can have up to 20 public sessions. |
 | `unpublish_session` | Take one of your public sessions back; its link stops working on the next read. |
 | `list_published_sessions` | List the sessions you published, with their ids and links. |
 
@@ -401,6 +402,17 @@ npx -y @codetelemetry/connect public-sessions list
 ```bash
 npx -y @codetelemetry/connect public-sessions events s-4f9c --limit 10
 ```
+
+To make one of your own sessions public, with your ingest key in
+`CODETELEMETRY_INGEST_KEY`:
+
+```bash
+npx -y @codetelemetry/connect public-sessions publish <session id> --acknowledge-public
+```
+
+It prints the link to share and the pull requests the session carries.
+`public-sessions mine` lists what you published, and
+`public-sessions unpublish <pub_… id>` takes one back.
 
 A `pub_…` id an owner shared works in place of a sample id. Without any client,
 any MCP host can connect to `https://codetelemetry.com/public-mcp` (Streamable
@@ -483,8 +495,9 @@ The calling agent uses your description to select relevant checks and translate
 instruction features into observable command or tool-use matchers. It should
 explain prose requirements the deterministic Grader cannot establish. Invoking a
 skill can be checked; compliance with all its written guidance cannot be inferred
-from invocation alone. Review inferred commands and adapt local working-directory
-matchers if your sessions run at another path. Pass `repositoryId` from session
+from invocation alone. Review inferred commands with `interpret_grader_command`. Seeds omit the
+local checkout path. When several packages would match the same script,
+the seed disables those candidates until you can confirm their scope. Pass `repositoryId` from session
 metadata to scope checks to the recorded repository. Give a check `issues`
 (`["owner/repo#N"]`, lowercase) to make it a task check: it is required only for a
 pull request that GitHub reports closes one of those issues, and it adds to the
@@ -494,9 +507,12 @@ closed.
 
 The agent then reads `get_grader_config` (follow `nextOffset` for remaining checks)
 and sends selected `upsertChecks` and/or `removeCheckIds` to
-`update_grader_config`, with `features` and the read's `revision` as
-`expectedRevision`. Existing checks are preserved unless named. A concurrent
-edit returns `conflict`; read again before retrying. An uncertain save must also
+`update_grader_config`, with the read's `revision` as `expectedRevision`. Only send
+`features` to replace the focus for the whole Grader. Existing checks are preserved
+unless named. A successful test check can use `evidenceRequirement: "tests_executed"`
+to require a positive test count. For a before-push rule such as `git diff --check`,
+use shell source, executable `git`, operation `diff` and required argument `--check`.
+A concurrent edit returns `conflict`. Read again before retrying. An uncertain save must also
 be read back before retrying. Only selected check definitions and your feature
 description go to the server; source file text stays local to the MCP response.
 
@@ -598,21 +614,31 @@ endpoint the new server issues with its key. Existing config is preserved, backe
 up before a change, and the resulting file is made owner-readable only where the
 platform supports it.
 
-Two higher-sensitivity features are off by default and require separate boolean
-opt-ins:
+A new connection turns on every telemetry variable the client supports. For
+Claude Code that is the base exporter plus traces
+(`CLAUDE_CODE_ENHANCED_TELEMETRY_BETA`, `OTEL_TRACES_EXPORTER`), the session id
+on metric points (`OTEL_METRICS_INCLUDE_SESSION_ID`), the checkout's GitHub
+origin on logs and metric points (`OTEL_METRICS_INCLUDE_REPOSITORY`, Claude Code
+2.1.269 and later), and the four content flags: prompt text, tool details, tool
+content and raw API request/response bodies (`OTEL_LOG_USER_PROMPTS`,
+`OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`, `OTEL_LOG_RAW_API_BODIES`).
+Codex captures prompt text (`log_user_prompt = true`) and exports logs, traces
+and metrics. Content can include source code, shell commands, file contents,
+secrets, or other sensitive data.
 
-- `enrich: true` enables content telemetry. For Claude Code this uploads prompt
-  text, tool details and content, and raw API request/response bodies. For Codex
-  it uploads prompt text. Those fields can contain source code, shell commands,
-  file contents, secrets, or other sensitive data.
+- `enrich: false` (`--no-enrich`) turns the content flags off. `enrich: true`
+  turns them on. Omitted, a new connection captures content and an existing one
+  keeps the content choice already in its config; traces, session ids and the
+  repository origin are added either way.
 - `repositoryObservation: true` installs local lifecycle/tool hooks. When a
   session starts or resumes, or its repository/workspace changes, the hook sends
   the absolute repository root and working-directory paths, repository name, a
   hashed repository id, session id, and hook event to CodeTelemetry. The hook
   keeps a bounded local hash-only cache to avoid duplicate observations.
 
-These options are independent: opting into repository observation does not turn
-on prompt/body telemetry, and `enrich` does not install repository hooks. A later
+Repository observation is a separate opt-in, off by default. It is independent
+of content capture: opting into repository observation does not turn on
+prompt/body telemetry, and `enrich` does not install repository hooks. A later
 run with `repositoryObservation` omitted or false removes only CodeTelemetry's
 managed hook entries and helper/state files; unrelated user hooks are preserved.
 
@@ -904,14 +930,21 @@ authorization, analytics, dispatch policy and production operations are maintain
 separately and are not included in either package.
 
 Run the Connect CLI with `npx -p @codetelemetry/mcp codetelemetry-connect --help`.
+Fresh Claude Code, Codex, pi, and Kiro connections turn on every supported
+telemetry variable, prompt and tool content included (pi uses `captureContent:
+"full"`). Use `--no-enrich` in Connect or `enrich: false` in MCP onboarding to
+turn off configurable content capture. Rerunning setup without either choice
+preserves the previous content setting and adds any telemetry variable the
+client did not have yet.
+
 Kiro uses `codetelemetry-connect login --client kiro` and requires Node 24.
 `kiro status`, `kiro disable`, and `kiro uninstall` inspect or stop its owned service.
-Kiro reads local V3 transcripts with prompt/tool content disabled by default;
-`--enrich` explicitly opts into those fields. Linux/macOS support an owned user
-service; Windows uses foreground `kiro collect`. Configuration lives separately
+Kiro reads prompt text and supported tool arguments from local V3 transcripts on
+fresh setups; `--no-enrich` turns both off. Linux/macOS support an owned
+user service; Windows uses foreground `kiro collect`. Configuration lives separately
 from Kiro itself. Checkpoints and owned runtime files survive service removal.
 
-With `--enrich`, Kiro sends prompt text and the arguments of shell, read, write and
+With content capture on, Kiro sends prompt text and the arguments of shell, read, write and
 replace calls. Credential scrubbing is best effort and uses the same rules as the
 Cursor collector: text in a known credential shape (key blocks, bearer and
 authorization values with their scheme word, assignments to secret-named variables,
@@ -923,7 +956,7 @@ argument (`curl -u name:password`, an authenticating `-H` header, `mysql -p...`,
 cannot tell a password from another use of the same option, so harmless commands
 such as `psql -p 5432` or `zip -p` are withheld too; the call is still reported
 with its tool name and result. A secret in a shape the patterns do not know is
-sent as typed, so leave `--enrich` off where prompts or commands may carry secrets.
+sent as typed, so use `--no-enrich` where prompts or commands may carry secrets.
 
 `login --client kiro --no-enrich` turns capture off again; with neither flag the
 stored choice is kept. A login that changes the choice, in either direction, says
