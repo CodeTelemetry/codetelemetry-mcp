@@ -1,6 +1,6 @@
 {
   "serverName": "codetelemetry",
-  "serverVersion": "0.13.0",
+  "serverVersion": "0.14.0",
   "registryHash": "d9b2ad4ae0dc682a10b00cb65edffc99c958e577cae6d45c899de498a3b16bb4",
   "toolCount": 42,
   "tools": [
