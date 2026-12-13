@@ -40,7 +40,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 const isOurs = (entry: unknown): boolean =>
-  isRecord(entry) && typeof entry.command === "string" && entry.command.includes(CURSOR_HOOK_MARKER);
+  isRecord(entry) && typeof entry.command === "string" && entry.command.replace(/\\/g, "/").includes(CURSOR_HOOK_MARKER);
 
 /** Connect's entry under one event. `command` is the launcher's path; the
  *  entry of `beforeReadFile` names the launcher beside it that answers Cursor. */
@@ -409,7 +409,7 @@ function planInstall(file: string, command: string, created: CreatedKeys): { cur
   if (!isSafeCursorPath(command)) {
     throw refuse("unsafe_command", file, `Cursor runs hook commands through a shell without quoting, and the hook path ${JSON.stringify(command)} contains characters a shell would split or expand (for example a space in the home directory).`);
   }
-  if (!command.includes(CURSOR_HOOK_MARKER)) {
+  if (!command.replace(/\\/g, "/").includes(CURSOR_HOOK_MARKER)) {
     throw refuse("unsafe_command", file, `the hook path ${JSON.stringify(command)} is not Connect's own launcher, so its entries could not be recognized or removed later.`);
   }
   const current = readCurrent(file, command), base = current?.text ?? EMPTY_FILE;

@@ -58,6 +58,7 @@ export const PUBLIC_MODULES = [
   "src/client/collector/service",
   "src/client/collector/state",
   "src/client/collector/transport",
+  "src/client/collector/windows",
   "src/client/cursor/collector",
   "src/client/cursor/command",
   "src/client/cursor/config",

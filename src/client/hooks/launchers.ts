@@ -4,11 +4,13 @@
 // starts. Every path of the hook launcher exits 0, and it prints the agent's
 // answer, if the agent wants one, before anything else can fail.
 
+import { windowsCollector, windowsHook, windowsPath } from "../collector/windows.ts";
 import { CURSOR_EARLY_EXIT_SECONDS, cursorCollectorLauncher } from "../cursor/hookProgram.ts";
 import type { CursorNetwork, CursorNode } from "../cursor/config.ts";
 import { shellWord } from "./program.ts";
 
 export function activityHookLauncher(opts: { marker: string; stateDir: string; program: string; node: CursorNode; response?: string }): string {
+  if (windowsPath(opts.program)) return windowsHook(opts);
   return [
     "#!/bin/sh",
     `# ${opts.marker}`,
@@ -38,6 +40,7 @@ export function activityCollectorLauncher(opts: {
   marker: string; client: string; stateDir: string; node: CursorNode; entry: string; configPath: string; network?: CursorNetwork;
   retrySeconds?: number; failureSeconds?: number;
 }): string {
+  if (windowsPath(opts.entry)) return windowsCollector(opts);
   const cursor = cursorCollectorLauncher({ stateDir: opts.stateDir, node: opts.node, entry: opts.entry, configPath: opts.configPath,
     network: opts.network, retrySeconds: opts.retrySeconds, failureSeconds: opts.failureSeconds });
   const lines = cursor.split("\n");

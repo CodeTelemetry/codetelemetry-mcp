@@ -5,6 +5,7 @@
 // what each path holds, and a purge deletes only directories that are
 // recognizably CodeTelemetry's own.
 
+import { launcherCommand } from "../collector/windows.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -251,13 +252,13 @@ export async function installCursor(plan: CursorInstallPlan, opts: CursorInstall
           removeCollectorUnit(CURSOR_SERVICE, manager);
         } catch { /* The definition is gone; only the reload failed. */ }
       });
-      writeCollectorUnit(CURSOR_SERVICE, manager, renderCollectorService(CURSOR_SERVICE, plan.platform, { program: "/bin/sh", args: [files.collectorLauncher] }));
+      writeCollectorUnit(CURSOR_SERVICE, manager, renderCollectorService(CURSOR_SERVICE, plan.platform, { program: plan.platform === "win32" ? config.node.execPath : "/bin/sh", args: [files.collectorLauncher] }));
       try {
         startCollectorService(CURSOR_SERVICE, manager);
       } catch {
         throw new Error(`The ${plan.manager ?? "per-user"} service manager did not start the Cursor collector.\n${cursorSupervisorRecipe(files.collectorLauncher)}`);
       }
-      done("activate_collector", `Started the background collector (${plan.platform === "linux" ? `systemd user service ${CURSOR_SERVICE.linuxName}` : `LaunchAgent ${CURSOR_SERVICE.macName}`})`);
+      done("activate_collector", `Started the background collector (${plan.platform === "win32" ? "Windows Task Scheduler" : plan.platform === "linux" ? `systemd user service ${CURSOR_SERVICE.linuxName}` : `LaunchAgent ${CURSOR_SERVICE.macName}`})`);
     } else {
       done("activate_collector", "Installed the collector launcher; no service was installed or started (--hooks-only)");
     }
@@ -310,7 +311,7 @@ export async function installCursor(plan: CursorInstallPlan, opts: CursorInstall
     const advice = [
       ...(plan.service ? [] : [earlierService
         ? `--hooks-only installed no service. The collector service from an earlier login (${plan.unitPath}) was left as it is.`
-        : `No service runs the collector (--hooks-only). Start it under your own supervisor, or in a terminal that stays open: /bin/sh ${files.collectorLauncher}`]),
+        : `No service runs the collector (--hooks-only). Start it under your own supervisor, or in a terminal that stays open: ${launcherCommand(files.collectorLauncher)}`]),
       ...(plan.mergeHooks ? [] : [hooks === "installed"
         ? `hooks.json was not edited (--hooks-manual). ${hooksFile} already holds all eight CodeTelemetry entries.`
         : `hooks.json was not edited (--hooks-manual). ${hooksFile} holds ${hooks === "partial" ? "only some" : "none"} of the eight CodeTelemetry entries. The entries to put under "hooks":\n${cursorHooksManualBlock(hook.command)}`]),
@@ -489,8 +490,15 @@ function stopCollection(layout: Layout, host: CursorHost, uninstall: boolean): S
     if (serviceStopped && uninstall) {
       try {
         removeCollectorUnit(CURSOR_SERVICE, manager);
-      } catch { /* The definition is gone; only the reload failed. */ }
-      removed.push(layout.unitPath);
+      } catch {
+        // A Windows task may still be registered. Retain its launcher until
+        // deletion succeeds. A failed systemd reload leaves no file behind.
+        if (present(layout.unitPath)) {
+          serviceStopped = false;
+          lines.push(`Could not remove the service definition ${layout.unitPath}. Retry uninstall when the service manager answers.`);
+        }
+      }
+      if (serviceStopped) removed.push(layout.unitPath);
     }
   } else if (present(layout.unitPath)) {
     lines.push(`${layout.unitPath} was not written by CodeTelemetry and was left unchanged.`);
@@ -530,6 +538,9 @@ const STATE_PURPOSES: Readonly<Record<string, string>> = {
   "retry-rejected": "a waiting retry request",
 };
 const SHARE_PURPOSES: Readonly<Record<string, string>> = {
+  "hook.cmd": "hook launcher",
+  "hook-read.cmd": "read hook launcher",
+  "collector.cjs": "collector launcher",
   "hook.sh": "hook launcher",
   "hook.cjs": "hook program",
   "collector.sh": "collector launcher",
@@ -783,7 +794,7 @@ export async function cursorStatus(configPath: string, host: CursorHost = {}): P
   if (config.enabled && !running) {
     notices.push(service === "installed"
       ? `The collector is not running. Records wait in the spool (at most 128 MiB) for up to 14 days; \`${enable}\` starts it again.${(host.platform ?? process.platform) === "linux" ? " A systemd user service stops at logout unless lingering is enabled for your user." : ""}`
-      : `No collector is running and no service is installed. Start it under your own supervisor, or in a terminal that stays open: /bin/sh ${share.collectorLauncher}`);
+      : `No collector is running and no service is installed. Start it under your own supervisor, or in a terminal that stays open: ${launcherCommand(share.collectorLauncher)}`);
   }
   if (health) {
     const delivery = deliveryNotice(health, layout.flag);

@@ -255,8 +255,7 @@ test("the steps run in order: the format is checked before anything is written, 
 test("every machine refusal comes before a key is requested and writes nothing", async t => {
   const cases: Array<{ name: string; reason: string; message: RegExp; opts?: SandboxOptions; prepare?: (s: ReturnType<typeof sandbox>) => void;
     extra?: Partial<OnboardOptions>; argv?: string[] }> = [
-    { name: "Windows", reason: "platform", message: /^Cursor collection supports Linux and macOS\. Nothing was installed\.$/, opts: { platform: "win32" } },
-    { name: "an unknown platform", reason: "platform", message: /supports Linux and macOS/, opts: { platform: "freebsd" } },
+    { name: "an unknown platform", reason: "platform", message: /supports Linux, macOS and Windows/, opts: { platform: "freebsd" } },
     { name: "Node.js 22", reason: "node", message: /requires Node\.js 24 or newer; this is Node\.js 22\.21\.0\. Nothing was installed\.$/, opts: { nodeVersion: "22.21.0" } },
     { name: "no service manager", reason: "service_manager", message: /No per-user service manager is available[^]*login --client cursor --hooks-only[^]*\/bin\/sh [^\n]*collector\.sh[^]*Nothing was installed\.$/,
       prepare: s => { s.manager.fails = line => line.endsWith("show-environment"); } },
@@ -1131,7 +1130,7 @@ test("the client twins, the descriptor, the help text and the versions agree", a
   assert.deepEqual([turnedOff.content, turnedOff.identity], [{ prompts: false, toolDetails: false }, { email: false }]);
   assert.match(output, /cursor status\|collect\|enable\|disable\|uninstall\|retry-rejected/);
   assert.match(output, /--client claude\|codex\|pi\|kiro\|cursor/);
-  assert.match(output, /Verified on Linux\. macOS\s+is in preview\. Windows is not supported\./);
+  assert.match(output, /Verified on Linux\. macOS and Windows are in preview\./);
   assert.match(output, /A new install sends prompt text, the reply and the model's reasoning for\s+each turn, tool commands, tool output, the error text of a failed call,\s+file paths, the content of files read and written, the workspace path[^]*and your Cursor account email/);
   assert.match(output, /--no-enrich \/ --enrich Stop sending prompt text, reply text, reasoning, tool\s+commands, tool output, error text, file paths, file\s+content and the workspace path, or send them again\./);
   assert.match(output, /After upgrading Connect, run `login --client cursor` again/);

@@ -5,6 +5,7 @@
 // what it found, as Cursor's does (../cursor/command.ts); this is the same
 // order with the client's hook file and names as parameters.
 
+import { hookCommand, launcherCommand, windowsPath } from "../collector/windows.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -106,9 +107,9 @@ export function activityPaths(client: Pick<ActivityClient, "dirName" | "hooksFil
     shareDir,
     stateDir: path.join(home, ".local", "state", "codetelemetry", client.dirName),
     hooksFile: client.hooksFile(home),
-    hook: path.join(shareDir, "hook.sh"),
+    hook: path.join(shareDir, windowsPath(shareDir) ? "hook.cmd" : "hook.sh"),
     hookProgram: path.join(shareDir, "hook.cjs"),
-    collectorLauncher: path.join(shareDir, "collector.sh"),
+    collectorLauncher: path.join(shareDir, windowsPath(shareDir) ? "collector.cjs" : "collector.sh"),
   };
 }
 
@@ -189,7 +190,7 @@ export class ActivityPreflightRefusal extends Error {}
 export function activityPreflight(client: ActivityClient, opts: { configPath?: string; hooksOnly?: boolean; hooksManual?: boolean; network?: "stored"; host?: ActivityHost } = {}): ActivityPlan {
   const host = opts.host ?? {}, refuse = (message: string): never => { throw new ActivityPreflightRefusal(`${message} Nothing was installed.`); };
   const platform = host.platform ?? process.platform;
-  if (platform !== "linux" && platform !== "darwin") refuse(`${client.label} collection supports Linux and macOS.`);
+  if (platform !== "linux" && platform !== "darwin" && platform !== "win32") refuse(`${client.label} collection supports Linux, macOS and Windows.`);
   const nodeVersion = host.nodeVersion ?? process.versions.node;
   if (!(Number(nodeVersion.split(".")[0]) >= CURSOR_NODE_MAJOR)) refuse(`${client.label} collection requires Node.js ${CURSOR_NODE_MAJOR} or newer; this is Node.js ${nodeVersion}.`);
   const home = host.home ?? os.homedir(), defaults = activityPaths(client, home);
@@ -204,7 +205,9 @@ export function activityPreflight(client: ActivityClient, opts: { configPath?: s
   }
   const stateDir = prior?.stateDir ?? defaults.stateDir, hooksFile = prior?.hooksFile ?? defaults.hooksFile;
   for (const [label, value] of [["home directory", home], ["install directory", defaults.shareDir], ["state directory", stateDir], ["settings path", configPath]] as const) {
-    if (!isSafeCursorPath(value)) refuse(`${client.label} runs hook commands through a shell, so the ${label} ${JSON.stringify(value)} cannot be used: a path may only contain letters, digits and . _ / @ + - (no spaces).`);
+    if (isSafeCursorPath(value)) continue;
+    if (platform === "win32") refuse(`The ${label} must be a local drive path without shell metacharacters.`);
+    refuse(`${client.label} runs hook commands through a shell, so the ${label} ${JSON.stringify(value)} cannot be used: a path may only contain letters, digits and . _ / @ + - (no spaces).`);
   }
   const agent = client.agentDirectory(home);
   for (const directory of [defaults.shareDir, stateDir]) {
@@ -218,8 +221,7 @@ export function activityPreflight(client: ActivityClient, opts: { configPath?: s
     }
   })();
   const service = opts.hooksOnly !== true;
-  const manager = collectorServiceManager({ home, platform, uid: host.uid, execute: host.execute });
-  if (service && !manager.available) refuse(`No per-user service manager is available to run the ${client.label} collector. Run with --hooks-only and start the collector under your own supervisor.`);
+  if (service && !collectorServiceManager({ home, platform, uid: host.uid, execute: host.execute }).available) refuse(`No per-user service manager is available to run the ${client.label} collector. Run with --hooks-only and start the collector under your own supervisor.`);
   const unitPath = collectorUnitPath(client.service, { home, platform, uid: host.uid, execute: host.execute });
   if (service && present(unitPath) && !ownedCollectorUnit(client.service, unitPath)) refuse(`${unitPath} exists and was not written by Connect; it is left as it is.`);
   if (opts.hooksManual !== true) {
@@ -334,9 +336,9 @@ export async function installActivityClient(client: ActivityClient, plan: Activi
           try { removeCollectorUnit(client.service, manager); } catch { /* Only the reload failed. */ }
         }
       });
-      writeCollectorUnit(client.service, manager, renderCollectorService(client.service, plan.platform, { program: "/bin/sh", args: [files.collectorLauncher] }));
+      writeCollectorUnit(client.service, manager, renderCollectorService(client.service, plan.platform, { program: plan.platform === "win32" ? config.node.execPath : "/bin/sh", args: [files.collectorLauncher] }));
       startCollectorService(client.service, manager);
-      done("activate_collector", `Started the background collector (${plan.platform === "linux" ? `systemd user service ${client.service.linuxName}` : `LaunchAgent ${client.service.macName}`})`);
+      done("activate_collector", `Started the background collector (${plan.platform === "win32" ? "Windows Task Scheduler" : plan.platform === "linux" ? `systemd user service ${client.service.linuxName}` : `LaunchAgent ${client.service.macName}`})`);
     } else {
       done("activate_collector", "Installed the collector launcher; no service was installed or started (--hooks-only)");
     }
@@ -347,7 +349,7 @@ export async function installActivityClient(client: ActivityClient, plan: Activi
         restore(hooksBefore);
         if (!backupBefore) fs.rmSync(`${hooksFile}.codetelemetry-backup`, { force: true });
       });
-      const merged = client.installHooks(hooksFile, files.hook);
+      const merged = client.installHooks(hooksFile, hookCommand(files.hook));
       done("merge_hooks", merged.status === "created" ? `Created ${hooksFile} with the CodeTelemetry hook entries`
         : merged.status === "updated" ? `Added the CodeTelemetry hook entries to ${hooksFile}; your other hooks are kept${merged.backupPath ? ` (copy of your file: ${merged.backupPath})` : ""}`
           : `${hooksFile} already holds the CodeTelemetry hook entries`);
@@ -355,10 +357,10 @@ export async function installActivityClient(client: ActivityClient, plan: Activi
       done("merge_hooks", `${hooksFile} was not edited (--hooks-manual)`);
     }
     await release().catch(() => {});
-    const hooks = client.hooksState(hooksFile, files.hook), capture = activityCaptureSummary(client, content);
+    const hooks = client.hooksState(hooksFile, hookCommand(files.hook)), capture = activityCaptureSummary(client, content);
     const advice = [
-      ...(plan.service ? [] : [`No service runs the collector (--hooks-only). Start it under your own supervisor: /bin/sh ${files.collectorLauncher}`]),
-      ...(plan.mergeHooks || hooks === "installed" ? [] : [`${hooksFile} was not edited (--hooks-manual). The entries to add:\n${client.manualBlock(files.hook)}`]),
+      ...(plan.service ? [] : [`No service runs the collector (--hooks-only). Start it under your own supervisor: ${launcherCommand(files.collectorLauncher)}`]),
+      ...(plan.mergeHooks || hooks === "installed" ? [] : [`${hooksFile} was not edited (--hooks-manual). The entries to add:\n${client.manualBlock(hookCommand(files.hook))}`]),
     ];
     const summary = [`Installed for ${client.label}:`, `  ${configPath}  settings and the ingest key, readable only by your user`,
       `  ${shareDir}  hook program, launchers and the collector's own copy of Connect`, `  ${stateDir}  records waiting to be sent, and collector state`,
@@ -435,6 +437,13 @@ export async function stopActivityClient(client: ActivityClient, configPath: str
     warnings.push(`${hooksFile} was not edited (${errorText(error)}); remove the CodeTelemetry entries by hand.`);
   }
   stopService(client, home, host, opts.uninstall === true, warnings, removed);
+  // A disabled config also stops delivery if the scheduler was unreachable.
+  // Leave the task's files in place so the user can retry cleanup safely.
+  if (warnings.length && (host.platform ?? process.platform) === "win32") {
+    if (config) persist(configPath, { ...config, enabled: false });
+    const detail = `${client.label} cleanup is incomplete. Resolve the warnings and retry.`;
+    return { ok: false, detail, lines: [detail, ...warnings], warnings, removed };
+  }
   if (config && !opts.uninstall) {
     persist(configPath, { ...config, enabled: false });
     const detail = `${client.label} collection disabled: the hook entries are out and the collector is stopped. Unsent records are kept. \`${ACTIVITY_CLI} ${client.id} enable\` turns it back on.`;
@@ -466,7 +475,7 @@ export async function activityStatus(client: ActivityClient, configPath: string,
   let config: ActivityConfig;
   try { config = readActivityConfig(client, configPath); } catch { return null; }
   const home = host.home ?? os.homedir();
-  return { enabled: config.enabled, hooks: client.hooksState(config.hooksFile, activityPaths(client, home).hook), capture: activityCaptureSummary(client, config.content),
+  return { enabled: config.enabled, hooks: client.hooksState(config.hooksFile, hookCommand(activityPaths(client, home).hook)), capture: activityCaptureSummary(client, config.content),
     health: await readHookHealth(client.source as HookSource<ActivitySpoolLine, unknown>, config.stateDir), configPath, stateDir: config.stateDir };
 }
 

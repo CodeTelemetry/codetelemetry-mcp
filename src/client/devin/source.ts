@@ -99,7 +99,7 @@ function capture(input) {
     text(payload, "tool_name", input.tool_name, 128);
     if (typeof payload.tool_use_id !== "string" || typeof payload.tool_name !== "string") return false;
     if (hook === "PostToolUse") {
-      var response = isObject(input.tool_response) ? input.tool_response : {}, raw = typeof response.output === "string" ? response.output : "";
+      var response = isObject(input.tool_response) ? input.tool_response : {}, raw = typeof response.output === "string" ? response.output.replace(/\r\n/g, "\n") : "";
       var found = payload.tool_name === "exec" ? trailer(raw) : null;
       var output = found ? raw.slice(0, found.index).replace(SHELL_HEADER, "").replace(/\n*$/, "\n") : raw;
       if (found) payload.exit_code = Number(found[1]);
@@ -160,8 +160,8 @@ export function devinHookGroup(event: string, command: string): Record<string, u
 const ours = (group: unknown, command: string): boolean => isRecord(group) && Array.isArray(group.hooks) &&
   group.hooks.some(hook => isRecord(hook) && typeof hook.command === "string" && hook.command.startsWith(`${command} `));
 const anyOurs = (group: unknown, launcher: RegExp): boolean => isRecord(group) && Array.isArray(group.hooks) &&
-  group.hooks.some(hook => isRecord(hook) && typeof hook.command === "string" && launcher.test(hook.command));
-const LAUNCHER = /\/codetelemetry\/devin-hooks-v1\/hook\.sh /;
+  group.hooks.some(hook => isRecord(hook) && typeof hook.command === "string" && launcher.test(hook.command.replace(/\\/g, "/")));
+const LAUNCHER = /\/codetelemetry\/devin-hooks-v1\/hook\.(?:sh|cmd"?) /;
 
 function readConfig(file: string): Record<string, unknown> | null {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });

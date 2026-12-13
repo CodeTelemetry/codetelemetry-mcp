@@ -4,10 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { probeTaskScheduler, renderWindowsTask, windowsPath, windowsTask } from "./windows.ts";
 import { replaceFileSync } from "./state.ts";
 
 // Background service shared by the collectors: an owned copy of the Connect
-// runtime and a systemd user unit or a LaunchAgent that runs one command. A
+// runtime and a user service, LaunchAgent or scheduled task. A
 // collector whose unit must not name a Node.js binary passes /bin/sh and its
 // launcher script as that command. Every call to the service manager goes
 // through `host.execute`.
@@ -43,7 +44,7 @@ export type ServiceWord = string | {literal: string};
 export type CollectorServiceCommand = {program: string; args: readonly ServiceWord[]};
 export type CollectorServiceHost = {home?: string; platform?: NodeJS.Platform; uid?: number; execute?: ServiceExecute};
 
-const run: ServiceExecute = (command, args) => execFileSync(command, args, {encoding: "utf8", timeout: 10_000, maxBuffer: 64 * 1024, stdio: ["ignore", "pipe", "pipe"]});
+const run: ServiceExecute = (command, args) => execFileSync(command, args, {encoding: "utf8", windowsHide: true, timeout: 15_000, maxBuffer: 64 * 1024, stdio: ["ignore", "pipe", "pipe"]});
 const LITERAL = /^-{0,2}[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const safePath = (value: string, label: string) => {
   if (!path.isAbsolute(value) || /[\0\r\n]/.test(value) || value.length > 4096) throw new Error(`invalid ${label} service path`);
@@ -65,10 +66,15 @@ export function renderCollectorService(spec: CollectorServiceSpec, platform: Nod
   const words: ServiceWord[] = [command.program, ...command.args];
   if (words.length > 16) throw new Error(`invalid ${label} service argument`);
   const text = words.map((word, index) => {
-    if (typeof word === "string") return safePath(word, label);
+    if (typeof word === "string") {
+      if (platform !== "win32") return safePath(word, label);
+      if (!windowsPath(word) || word.length > 4096) throw new Error(`invalid ${label} service path`);
+      return word;
+    }
     if (index === 0 || !LITERAL.test(word.literal)) throw new Error(`invalid ${label} service argument`);
     return word.literal;
   });
+  if (platform === "win32") return renderWindowsTask(marker, text);
   if (platform === "linux") {
     const quote = (value: string) => {
       const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%");
@@ -78,11 +84,12 @@ export function renderCollectorService(spec: CollectorServiceSpec, platform: Nod
     return `# ${marker}\n[Unit]\nDescription=${spec.description}\nAfter=network.target\n\n[Service]\nType=simple\nExecStart=${line}\nRestart=on-failure\nRestartSec=${restartSeconds}\nUMask=0077\n\n[Install]\nWantedBy=default.target\n`;
   }
   if (platform === "darwin") return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<!-- ${marker} -->\n<plist version="1.0"><dict><key>Label</key><string>${spec.macName}</string><key>ProgramArguments</key><array>${text.map(arg => `<string>${xml(arg)}</string>`).join("")}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>${restartSeconds}</integer><key>Umask</key><integer>63</integer></dict></plist>\n`;
-  throw new Error(`${label} background installation currently supports Linux and macOS; foreground collection remains available`);
+  throw new Error(`${label} background installation currently supports Linux, macOS and Windows; foreground collection remains available`);
 }
 
 export function collectorUnitPath(spec: CollectorServiceSpec, host: CollectorServiceHost = {}): string {
   const home = host.home ?? os.homedir(), platform = host.platform ?? process.platform;
+  if (platform === "win32") return path.join(home, ".config", "codetelemetry", "tasks", checked(spec).macName + ".json");
   return platform === "linux" ? path.join(home, ".config", "systemd", "user", checked(spec).linuxName)
     : path.join(home, "Library", "LaunchAgents", `${checked(spec).macName}.plist`);
 }
@@ -92,7 +99,14 @@ export function collectorUnitPath(spec: CollectorServiceSpec, host: CollectorSer
 export function ownedCollectorUnit(spec: CollectorServiceSpec, file: string): boolean {
   const stat = fs.lstatSync(file, {throwIfNoEntry: false});
   if (!stat) return false;
-  if (!stat.isFile() || stat.size > 16 * 1024 || !fs.readFileSync(file, "utf8").includes(spec.marker)) throw new Error(`refusing to replace an unrecognized ${spec.label} service definition`);
+  const unrecognized = () => new Error(`refusing to replace an unrecognized ${spec.label} service definition`);
+  if (!stat.isFile() || stat.size > 16 * 1024) throw unrecognized();
+  const body = fs.readFileSync(file, "utf8");
+  if (file.endsWith(".json")) {
+    let task;
+    try { task = JSON.parse(body); } catch { throw unrecognized(); }
+    if (task?.marker !== spec.marker || !Array.isArray(task.words)) throw unrecognized();
+  } else if (!body.includes(spec.marker)) throw unrecognized();
   return true;
 }
 
@@ -111,6 +125,7 @@ const guiTarget = (host: CollectorServiceHost) => `gui/${host.uid ?? process.get
  * service manager refuses; the definition stays in place. */
 export function startCollectorService(spec: CollectorServiceSpec, host: CollectorServiceHost = {}): void {
   const platform = host.platform ?? process.platform, execute = host.execute ?? run;
+  if (platform === "win32") return windowsTask(spec, collectorUnitPath(spec, host), "start", execute);
   if (platform === "linux") {
     execute("systemctl", ["--user", "daemon-reload"]);
     execute("systemctl", ["--user", "enable", spec.linuxName]);
@@ -119,13 +134,14 @@ export function startCollectorService(spec: CollectorServiceSpec, host: Collecto
     try {execute("launchctl", ["bootout", `${guiTarget(host)}/${spec.macName}`]);} catch { /* Not loaded yet. */ }
     execute("launchctl", ["enable", `${guiTarget(host)}/${spec.macName}`]);
     execute("launchctl", ["bootstrap", guiTarget(host), collectorUnitPath(spec, host)]);
-  } else throw new Error(`${spec.label} background installation currently supports Linux and macOS; foreground collection remains available`);
+  } else throw new Error(`${spec.label} background installation currently supports Linux, macOS and Windows; foreground collection remains available`);
 }
 
 /** Stop the service and keep it from starting again. The caller checks
  * ownership first. Throws when the stop cannot be confirmed. */
 export function stopCollectorService(spec: CollectorServiceSpec, host: CollectorServiceHost = {}): void {
   const platform = host.platform ?? process.platform, execute = host.execute ?? run;
+  if (platform === "win32") return windowsTask(spec, collectorUnitPath(spec, host), "stop", execute);
   if (platform === "linux") execute("systemctl", ["--user", "disable", "--now", spec.linuxName]);
   else if (platform === "darwin") {
     const service = `${guiTarget(host)}/${spec.macName}`;
@@ -144,18 +160,20 @@ export function stopCollectorService(spec: CollectorServiceSpec, host: Collector
 /** Remove our definition if one is installed. Returns whether it was. */
 export function removeCollectorUnit(spec: CollectorServiceSpec, host: CollectorServiceHost = {}): boolean {
   const unit = collectorUnitPath(spec, host), owned = ownedCollectorUnit(spec, unit);
+  if (owned && (host.platform ?? process.platform) === "win32") windowsTask(spec, unit, "remove", host.execute ?? run);
   if (owned) fs.unlinkSync(unit);
   if ((host.platform ?? process.platform) === "linux") (host.execute ?? run)("systemctl", ["--user", "daemon-reload"]);
   return owned;
 }
 
 /** Whether this machine has a per-user service manager a collector can use. */
-export function collectorServiceManager(host: CollectorServiceHost = {}): {available: boolean; manager: "systemd" | "launchd" | null} {
+export function collectorServiceManager(host: CollectorServiceHost = {}): {available: boolean; manager: "systemd" | "launchd" | "Task Scheduler" | null} {
   const platform = host.platform ?? process.platform, execute = host.execute ?? run;
-  const manager = platform === "linux" ? "systemd" : platform === "darwin" ? "launchd" : null;
+  const manager = platform === "linux" ? "systemd" : platform === "darwin" ? "launchd" : platform === "win32" ? "Task Scheduler" : null;
   if (!manager) return {available: false, manager};
   try {
     if (manager === "systemd") execute("systemctl", ["--user", "show-environment"]);
+    else if (manager === "Task Scheduler") probeTaskScheduler(execute);
     else execute("launchctl", ["version"]);
     return {available: true, manager};
   } catch {return {available: false, manager};}
@@ -224,7 +242,14 @@ export function installCollectorRuntime(spec: Pick<CollectorServiceSpec, "label"
     fs.mkdirSync(building, {mode: 0o700});
     for (const file of files) {const target = path.join(building, file.relative); fs.mkdirSync(path.dirname(target), {recursive: true, mode: 0o700}); fs.writeFileSync(target, file.bytes, {flag: "wx", mode: 0o600});}
     fs.writeFileSync(path.join(building, "package.json"), '{"type":"module"}\n', {flag: "wx", mode: 0o600});
-    fs.renameSync(building, root);
+    // Windows scanners can briefly hold a just-written directory open.
+    for (let attempt = 0; ; attempt++) {
+      try {fs.renameSync(building, root); break;}
+      catch (error) {
+        if (process.platform !== "win32" || attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (2 ** attempt));
+      }
+    }
   }
   if (!spec.legacy) {
     // The directory time records the latest install, so "previous" is the

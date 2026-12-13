@@ -17,7 +17,7 @@ export async function enableKiroService(configPath: string, opts: KiroServiceOpt
   const file = resolveKiroConfigPath({path: configPath}); readKiroConfig(file);
   if (Number(process.versions.node.split(".")[0]) < 24) throw new Error("Kiro collection requires Node 24 or newer");
   const platform = opts.platform ?? process.platform;
-  if (platform !== "linux" && platform !== "darwin") return {ok: false, detail: "Background setup supports Linux/macOS; use kiro collect for a foreground collector."};
+  if (platform !== "linux" && platform !== "darwin" && platform !== "win32") return {ok: false, detail: "Background setup supports Linux, macOS and Windows; use kiro collect for a foreground collector."};
   const runtimeDir = kiroPaths(opts.home).runtimeDir;
   const release = await claimKiroState(runtimeDir);
   try {
@@ -27,7 +27,16 @@ export async function enableKiroService(configPath: string, opts: KiroServiceOpt
     try {
       startCollectorService(KIRO_SERVICE, opts);
       return {ok: true, detail: "Kiro background collector service enabled. Check kiro status for source coverage and delivery health."};
-    } catch {return {ok: false, detail: "Kiro service manager could not start collection. Config is preserved; run kiro collect in a foreground process or repair the user service."};}
+    } catch {
+      if (platform === "win32") {
+        // Keep recovery state and the key. Do not leave a partly registered
+        // task enabled after Windows rejected the start.
+        setKiroEnabled(file, false);
+        try { stopCollectorService(KIRO_SERVICE, opts); } catch { /* Settings still prevent delivery. */ }
+        return {ok: false, detail: "Windows Task Scheduler could not start the Kiro collector. Collection is disabled. Check Task Scheduler and run kiro enable."};
+      }
+      return {ok: false, detail: "Kiro service manager could not start collection. Config is preserved; run kiro collect in a foreground process or repair the user service."};
+    }
   } finally {await release();}
 }
 export function disableKiroService(configPath: string, opts: KiroServiceOptions = {}): {ok: boolean; detail: string} {

@@ -5,6 +5,7 @@
 // whether Cursor's hooks.json can take the eight entries. A refusal names its
 // reason and leaves the machine exactly as it was.
 
+import { launcherCommand } from "../collector/windows.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +16,7 @@ import { CURSOR_FILE_MARKER, CURSOR_NODE_MAJOR, cursorNetworkFromEnv, cursorNode
   resolveCursorConfigPath, type CursorConfig, type CursorNetwork, type CursorNode } from "./config.ts";
 import { checkCursorHooksFile, CursorHooksRefusal } from "./hooksFile.ts";
 
-/** The background collector's service definition. The unit runs /bin/sh on the
+/** The background collector's service definition. On POSIX the unit runs /bin/sh on the
  *  collector launcher, so it never names a Node.js binary. */
 export const CURSOR_SERVICE: CollectorServiceSpec = Object.freeze({
   marker: CURSOR_FILE_MARKER,
@@ -29,8 +30,8 @@ export const CURSOR_SERVICE: CollectorServiceSpec = Object.freeze({
 
 /** User-facing platform support, in one place. macOS runs the same code as
  *  Linux and stays labelled a preview until it has been verified on a Mac.
- *  Windows is refused by the preflight. */
-export const CURSOR_PLATFORM_NOTE = "Verified on Linux. macOS is in preview.";
+ *  Windows uses the current user’s Task Scheduler. */
+export const CURSOR_PLATFORM_NOTE = "Verified on Linux. macOS and Windows are in preview.";
 /** How the commands are spelled in text shown to a user. */
 export const CURSOR_CLI = "npx -y @codetelemetry/connect";
 export const CURSOR_LOGIN_COMMAND = `${CURSOR_CLI} login --client cursor`;
@@ -91,7 +92,7 @@ export type CursorPreflightOptions = {
 /** What a passed preflight resolved: where each file goes and what to install. */
 export type CursorInstallPlan = {
   home: string;
-  platform: "linux" | "darwin";
+  platform: "linux" | "darwin" | "win32";
   host: CursorHost;
   configPath: string;
   shareDir: string;
@@ -108,7 +109,7 @@ export type CursorInstallPlan = {
   clearNetwork: boolean;
   /** Install and start the service; false under `--hooks-only`. */
   service: boolean;
-  manager: "systemd" | "launchd" | null;
+  manager: "systemd" | "launchd" | "Task Scheduler" | null;
   /** Edit hooks.json; false under `--hooks-manual`. */
   mergeHooks: boolean;
   hooksFileExists: boolean;
@@ -125,7 +126,7 @@ export function cursorSupervisorRecipe(collectorLauncher: string): string {
   return [
     "To install the hooks without a service and run the collector yourself:",
     `  ${CURSOR_LOGIN_COMMAND} --hooks-only`,
-    `  /bin/sh ${collectorLauncher}`,
+    `  ${launcherCommand(collectorLauncher)}`,
     "Run the second line under the host's own supervisor, or in a terminal that stays open. It starts `codetelemetry-connect cursor collect` from a copy of Connect that the first line installs.",
   ].join("\n");
 }
@@ -145,8 +146,8 @@ export function cursorPreflight(opts: CursorPreflightOptions = {}): CursorInstal
     throw refuse("project_scope", "Cursor hooks are installed per user; project scope is not supported.");
   }
   const platform = host.platform ?? process.platform;
-  if (platform !== "linux" && platform !== "darwin") {
-    throw refuse("platform", "Cursor collection supports Linux and macOS.");
+  if (platform !== "linux" && platform !== "darwin" && platform !== "win32") {
+    throw refuse("platform", "Cursor collection supports Linux, macOS and Windows.");
   }
   const nodeVersion = host.nodeVersion ?? process.versions.node;
   if (!(Number(nodeVersion.split(".")[0]) >= CURSOR_NODE_MAJOR)) {
@@ -173,6 +174,7 @@ export function cursorPreflight(opts: CursorPreflightOptions = {}): CursorInstal
   for (const [label, value] of [["home directory", home], ["install directory", defaults.shareDir], ["state directory", stateDir],
     ["settings path", configPath]] as const) {
     if (!isSafeCursorPath(value)) {
+      if (platform === "win32") throw refuse("path", `The ${label} must be a local drive path without shell metacharacters.`);
       throw refuse("path", `Cursor runs hook commands through a shell without quoting, so the ${label} ${JSON.stringify(value)} cannot be used: a path may only contain letters, digits and . _ / @ + - (no spaces).`);
     }
   }
@@ -215,9 +217,10 @@ export function cursorPreflight(opts: CursorPreflightOptions = {}): CursorInstal
     const found = collectorServiceManager(serviceHost);
     manager = found.manager;
     if (!found.available) {
-      const probe = platform === "linux" ? "`systemctl --user` did not answer" : "`launchctl` did not answer";
+      const probe = platform === "win32" ? "Task Scheduler did not answer" : platform === "linux" ? "`systemctl --user` did not answer" : "`launchctl` did not answer";
       throw refuse("service_manager", `No per-user service manager is available (${probe}), so the background collector cannot be installed here. ` +
-        `That is usual in containers and in WSL without systemd.\n${cursorSupervisorRecipe(defaults.collectorLauncher)}\n`);
+        (platform === "win32" ? "" : "That is usual in containers and in WSL without systemd.") +
+        `\n${cursorSupervisorRecipe(defaults.collectorLauncher)}\n`);
     }
     try {
       ownedCollectorUnit(CURSOR_SERVICE, unitPath);
