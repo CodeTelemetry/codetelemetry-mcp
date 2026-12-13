@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.13.0", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.14.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.2 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.8.3 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.8.2 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.8.2 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.8.3 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -379,13 +379,14 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
 | `save_grader_draft` | Save selected backtested candidates with revision protection, to the default Grader or the one `grader` names; preserves unrelated checks and does not publish. |
 | `get_grader_config` | Read a page of the workspace's Grader draft, its revision, and published version. Lists the workspace's Graders; `grader` reads one other than the default. |
-| `update_grader_config` | Add, update, or remove selected draft checks while preserving others. Records the user's requested instruction features and rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
+| `interpret_grader_command` | Preview how the service will record a shell command without executing it. Use an example without credentials or private arguments. |
+| `update_grader_config` | Add, update, or remove selected draft checks. Omit `features` to keep the existing focus. Review `config.warnings` before publishing. The server rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
 | `get_github_pr_gate` | Read the workspace's GitHub PR gate as its settings page shows it: the policy, trusted repositories, the GitHub Actions workflow file to commit, the check to require, outstanding steps, and recent decisions. |
 | `configure_github_pr_gate` | Set up or change the GitHub PR gate: trust repositories (`owner/repo` or `owner/*`), set the policy, enable it. Once the gate is on, a change that loosens it is refused (`requires_dashboard`) and the user makes it on the settings page. No GitHub token is involved: the workflow authenticates with GitHub's own OIDC token. |
 | `list_public_sessions` | List CodeTelemetry's public sample sessions. Needs no sign-in or key. |
 | `get_public_session` | Summary of one public session: a sample, or a session its owner published (`pub_…` id). Needs no sign-in or key, and never sends a held key. |
 | `read_public_session_events` | A bounded page (max 50) of a public session's recorded events. Samples page by `position`/`limit`/`kinds`; published sessions take `read_session_events` paging, after the owner's privacy filter. Needs no sign-in or key. |
-| `publish_session` | Make one of your sessions readable by anyone holding the returned `pub_…` id. Requires `acknowledgePublic: true`; idempotent; at most 20 public sessions per owner. |
+| `publish_session` | Make one of your sessions readable by anyone holding the returned `pub_…` id. Requires `acknowledgePublic: true`. Pass `grader` as `default` or a named Grader ID to share a snapshot of the score, checks and evidence. A refresh without a Grader keeps the previous reading. Each owner can have up to 20 public sessions. |
 | `unpublish_session` | Take one of your public sessions back; its link stops working on the next read. |
 | `list_published_sessions` | List the sessions you published, with their ids and links. |
 
@@ -483,8 +484,9 @@ The calling agent uses your description to select relevant checks and translate
 instruction features into observable command or tool-use matchers. It should
 explain prose requirements the deterministic Grader cannot establish. Invoking a
 skill can be checked; compliance with all its written guidance cannot be inferred
-from invocation alone. Review inferred commands and adapt local working-directory
-matchers if your sessions run at another path. Pass `repositoryId` from session
+from invocation alone. Review inferred commands with `interpret_grader_command`. Seeds omit the
+local checkout path. When several packages would match the same script,
+the seed disables those candidates until you can confirm their scope. Pass `repositoryId` from session
 metadata to scope checks to the recorded repository. Give a check `issues`
 (`["owner/repo#N"]`, lowercase) to make it a task check: it is required only for a
 pull request that GitHub reports closes one of those issues, and it adds to the
@@ -494,9 +496,12 @@ closed.
 
 The agent then reads `get_grader_config` (follow `nextOffset` for remaining checks)
 and sends selected `upsertChecks` and/or `removeCheckIds` to
-`update_grader_config`, with `features` and the read's `revision` as
-`expectedRevision`. Existing checks are preserved unless named. A concurrent
-edit returns `conflict`; read again before retrying. An uncertain save must also
+`update_grader_config`, with the read's `revision` as `expectedRevision`. Only send
+`features` to replace the focus for the whole Grader. Existing checks are preserved
+unless named. A successful test check can use `evidenceRequirement: "tests_executed"`
+to require a positive test count. For a before-push rule such as `git diff --check`,
+use shell source, executable `git`, operation `diff` and required argument `--check`.
+A concurrent edit returns `conflict`. Read again before retrying. An uncertain save must also
 be read back before retrying. Only selected check definitions and your feature
 description go to the server; source file text stays local to the MCP response.
 
