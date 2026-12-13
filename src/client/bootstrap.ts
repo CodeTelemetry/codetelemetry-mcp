@@ -16,6 +16,7 @@ import {
   workspaceLock,
   loadWorkspace,
   readWorkspaceFile,
+  readWorkspaceText,
   saveWorkspace,
   workspaceHome,
   workspaceName,
@@ -30,7 +31,7 @@ import { pollOnce } from "./deviceClient.ts";
 import { CLIENTS } from "./clients.ts";
 import { sendTestEvent, type FetchLike } from "./otlp.ts";
 import { scrub, keyHash } from "./keys.ts";
-import { writeGraderArtifact } from "./graderArtifact.ts";
+import { legacyTerraformArtifactName, terraformArtifactName, terraformGraderText, writeGraderArtifact } from "./graderArtifact.ts";
 
 export type BootstrapOptions = {
   name: string;
@@ -725,19 +726,20 @@ export async function bootstrapWorkspace(
         checkpoint();
       } else state.steps.grader = "draft_verified";
       if (state.plan.terraform) {
-        const artifactPath = path.join(
-          state.plan.repositoryPath,
-          "codetelemetry-grader.tf.json",
-        );
-        if (!fs.existsSync(artifactPath))
-          writeGraderArtifact({
-            repositoryPath: state.plan.repositoryPath,
-            format: "terraform",
-            features: state.plan.features!,
-            checks: state.plan.checks,
-          });
-        else {
-          const artifact = readWorkspaceFile(artifactPath, false) as any;
+        const root = state.plan.repositoryPath;
+        const artifactPath = path.join(root, terraformArtifactName);
+        const legacyPath = path.join(root, legacyTerraformArtifactName);
+        const existing = fs.lstatSync(artifactPath, { throwIfNoEntry: false });
+        const legacy = fs.lstatSync(legacyPath, { throwIfNoEntry: false });
+        if (existing && legacy)
+          throw new Error("Both Grader Terraform files exist; review the duplicate resource before resuming.");
+        if (existing) {
+          const text = readWorkspaceText(artifactPath, false, 128 * 1024);
+          const expected = terraformGraderText(state.plan.features!, state.plan.checks);
+          if (text !== expected)
+            throw new Error("Existing Terraform artifact differs from the saved setup; review it before resuming.");
+        } else if (legacy) {
+          const artifact = readWorkspaceFile(legacyPath, false) as any;
           const raw =
             artifact?.resource?.codetelemetry_grader_config?.instructions
               ?.checks_json;
@@ -751,6 +753,13 @@ export async function bootstrapWorkspace(
             throw new Error(
               "Existing Terraform artifact differs from the saved setup; review it before resuming.",
             );
+        } else {
+          writeGraderArtifact({
+            repositoryPath: root,
+            format: "terraform",
+            features: state.plan.features!,
+            checks: state.plan.checks,
+          });
         }
         state.steps.terraform = "artifact_written; apply remains explicit";
       }

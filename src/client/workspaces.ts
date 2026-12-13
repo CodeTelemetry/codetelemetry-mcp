@@ -139,34 +139,37 @@ function noLinks(file: string): void {
   }
 }
 export function readWorkspaceFile(file: string, privateFile = true): unknown {
+  const text = readWorkspaceText(file, privateFile, MAX_WORKSPACE_BYTES);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("Invalid workspace JSON; inspect the private state file.");
+  }
+}
+
+export function readWorkspaceText(file: string, privateFile: boolean, maxBytes: number): string {
   noLinks(file);
   const fd = fs.openSync(
     file,
-    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0),
+    fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | (fs.constants.O_NOFOLLOW ?? 0),
   );
   try {
     const st = fs.fstatSync(fd);
     if (
       !st.isFile() ||
-      st.size > MAX_WORKSPACE_BYTES ||
+      st.size > maxBytes ||
       (privateFile &&
         process.platform !== "win32" &&
         ((st.mode & 0o077) !== 0 || st.uid !== process.getuid?.()))
     )
       throw new Error(
-        "Workspace state must be an owned private regular file of at most 64 KiB.",
+        `Workspace state must be a ${privateFile ? "private " : ""}regular file of at most ${maxBytes / 1024} KiB.`,
       );
-    const bytes = Buffer.alloc(MAX_WORKSPACE_BYTES + 1);
+    const bytes = Buffer.alloc(maxBytes + 1);
     const count = fs.readSync(fd, bytes, 0, bytes.length, 0);
-    if (count > MAX_WORKSPACE_BYTES)
-      throw new Error("Workspace state exceeds 64 KiB.");
-    try {
-      return JSON.parse(bytes.subarray(0, count).toString("utf8"));
-    } catch {
-      throw new Error(
-        "Invalid workspace JSON; inspect the private state file.",
-      );
-    }
+    if (count > maxBytes)
+      throw new Error("Workspace file exceeds its size limit.");
+    return bytes.subarray(0, count).toString("utf8");
   } finally {
     fs.closeSync(fd);
   }

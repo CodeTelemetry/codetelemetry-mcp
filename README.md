@@ -373,7 +373,7 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `estimate_linear_issue` | T-shirt size an **existing Linear issue** by URL or identifier, resolved through the workspace the user already connected. |
 | `seed_grader_config` | Inspect local agent instructions, selected skills, and project task files; return source text and command-check candidates for the user's requested grading focus. Reads files without running commands or uploading them. |
 | `publish_grader_config` | Publish the reviewed draft as a new policy version using its exact revision. Completes setup through MCP; historical scores remain unchanged. |
-| `write_grader_config_artifact` | Write selected checks as Terraform JSON or a standalone Pulumi YAML program, choosing the format from repository context. Refuses overwrites; runs no commands. |
+| `write_grader_config_artifact` | Write selected checks as Terraform HCL or a standalone Pulumi YAML program, choosing the format from repository context. Refuses overwrites; runs no commands. |
 | `discover_grader_checks` | Discover common checks from recorded repository history; returns an asynchronous run ID. |
 | `backtest_grader_checks` | Backtest candidate IDs or saved draft checks using pinned evidence and the live evaluator. `grader` backtests another Grader's draft checks. |
 | `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
@@ -531,12 +531,13 @@ dependencies and state directories. `.tf` / `.tf.json` selects Terraform;
 `Pulumi.yaml` / `Pulumi.yml` selects Pulumi. Mixed, missing or incomplete context
 requires `format: "terraform"` or `format: "pulumi"`, or a narrower directory.
 
-Terraform writes `codetelemetry-grader.tf.json`, for use with the
+Terraform writes `codetelemetry-grader.tf` with editable checks inside `jsonencode(...)`, for use with the
 `codetelemetry_grader_config` resource of the
 [CodeTelemetry Terraform provider](https://registry.terraform.io/providers/CodeTelemetry/codetelemetry/latest)
 (source: [CodeTelemetry/terraform-provider-codetelemetry](https://github.com/CodeTelemetry/terraform-provider-codetelemetry)).
 Configure the provider before planning.
-Pulumi writes `codetelemetry-grader.pulumi.yaml` as JSON, a valid YAML subset.
+Pulumi writes `codetelemetry-grader.pulumi.yaml` with a multiline check list under `fn::toJSON`.
+Existing `codetelemetry-grader.tf.json` files can still be used and edited in place.
 Move it to a **separate directory** as `Pulumi.yaml`, build the provider binary
 there at `./bin/terraform-provider-codetelemetry`, then run `pulumi install` and
 `pulumi preview`. This standalone YAML program works alongside repositories using

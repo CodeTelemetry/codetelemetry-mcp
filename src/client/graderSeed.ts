@@ -56,6 +56,16 @@ function readSource(file: string): string {
   } finally { fs.closeSync(fd); }
 }
 
+const categoryNames: Record<string, string> = {
+  unit_test: "Unit tests",
+  integration_test: "Integration tests",
+  end_to_end_test: "End-to-end tests",
+  coverage: "Coverage",
+  security_validation: "Security checks",
+  static_analysis: "Static analysis",
+  environment_validation: "Build",
+};
+
 function category(name: string): string | undefined {
   if (/(?:^|[:_\-])(deploy|publish|release|install|watch|dev|serve|clean|fix)(?:$|[:_\-])/.test(name)) return undefined;
   if (/(?:e2e|end.to.end)/.test(name)) return "end_to_end_test";
@@ -107,8 +117,12 @@ export function seedGraderConfig(options: { root: string; features: string; skil
     if (directory.length > 200) warn("Working-directory scope exceeds matcher limits; set repositoryId before saving.");
     result.candidates.push({ source, command, inferred, check: {
       id: `seed-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`,
-      name: `${source}: ${label}`.slice(0, 120), category: kind,
-      description: `Seeded from ${source}. ${inferred ? "Conventional command; confirm project support." : "Declared project task."}`.slice(0, 500),
+      name: `${categoryNames[kind]} · ${command}`.slice(0, 120), category: kind,
+      description: [
+        `Count one successful run${directory.length <= 200 ? " in " + (path.dirname(source) === "." ? "the repository root" : path.dirname(source)) : ""}.`,
+        "Ignore watch, list-only, dry-run, no-run, help and version flags listed below.",
+        inferred ? `Inferred from ${source}. Confirm the command in project docs.` : `Declared in ${source}.`,
+      ].join(" ").slice(0, 2000),
       weight: 1, satisfactionMode: "successful", minimumOccurrences: 1, aggregationMode: "once", enabled: true,
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
       matcherRule: { include: { all: [matcher, ...(directory.length <= 200 ? [condition("workingDirectory", directory)] : [])] },

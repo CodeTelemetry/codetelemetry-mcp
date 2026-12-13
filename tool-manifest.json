@@ -1,7 +1,7 @@
 {
   "serverName": "codetelemetry",
   "serverVersion": "0.13.0",
-  "registryHash": "bb3320545baee43d05470aa1f7c514b7036b3d758a777b9afc9b89bf80647952",
+  "registryHash": "a3de569ca072fd84bc66d2e4e4d9123ee34886afdda02ee7c73a92e85fcc9176",
   "toolCount": 41,
   "tools": [
     {
@@ -1476,7 +1476,7 @@
     {
       "name": "write_grader_config_artifact",
       "title": "Write Grader checks as Terraform or Pulumi",
-      "description": "Leave selected Grader checks in the user's repository as a reviewable IaC artifact. Use after seed_grader_config and check selection, or after update_grader_config, passing the selected checks and requested features. No authentication, API requests, execution or publication. Auto detects .tf/.tf.json or Pulumi.yaml/Pulumi.yml within a bounded repository scan; absent, mixed or incomplete context requires an explicit format. Terraform writes codetelemetry-grader.tf.json; Pulumi writes a standalone YAML-program JSON document codetelemetry-grader.pulumi.yaml with instructions to install it as Pulumi.yaml, independent of the repo language. Uses codetelemetry_grader_config / GraderConfig from the local codetelemetry-providers integration. Each resource owns its listed ids and preserves unrelated checks. Refuses existing files, including symlinks. To replace an artifact, edit the existing file with the user's normal file tools. Requested focus is retained locally; the dashboard API preserves existing requestedFeatures. Applying requires a separate Cognito ID token via the environment; never put credentials in checks or features. Publish draft scoring changes with publish_grader_config separately when requested.",
+      "description": "Leave selected Grader checks in the user's repository as a reviewable IaC artifact. Use after seed_grader_config and check selection, or after update_grader_config, passing the selected checks and requested features. No authentication, API requests, execution or publication. Auto detects .tf/.tf.json or Pulumi.yaml/Pulumi.yml within a bounded repository scan; absent, mixed or incomplete context requires an explicit format. Terraform writes editable HCL to codetelemetry-grader.tf using jsonencode; Pulumi writes a standalone YAML program with structured checks to codetelemetry-grader.pulumi.yaml with instructions to install it as Pulumi.yaml, independent of the repo language. Uses codetelemetry_grader_config / GraderConfig from the local codetelemetry-providers integration. Each resource owns its listed ids and preserves unrelated checks. Refuses existing files, including symlinks. To replace an artifact, edit the existing file with the user's normal file tools. Requested focus is retained locally; the dashboard API preserves existing requestedFeatures. Applying requires a separate Cognito ID token via the environment; never put credentials in checks or features. Publish draft scoring changes with publish_grader_config separately when requested.",
       "inputSchema": {
         "type": "object",
         "properties": {
