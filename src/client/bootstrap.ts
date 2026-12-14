@@ -700,6 +700,11 @@ export async function bootstrapWorkspace(
           throw new Error("Invalid Grader pagination.");
         offset = config.nextOffset;
       }
+      // Never drop a condition to make a proposed check fit an older service.
+      for (const field of ["changedPaths", "knownFailure"]) {
+        if (state.plan.checks.some(check => check[field] !== undefined) && config.capabilities?.[field] !== true)
+          throw new Error("Grader does not advertise " + field + ". Review the proposed checks before resuming.");
+      }
       const equal = (a: unknown, b: unknown): boolean =>
         JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
       if (

@@ -59,6 +59,7 @@ let funded = false,
   probes = 0,
   publications = 0,
   failPublicationResponse = false;
+let advertisePaths = false;
 let checks: Record<string, unknown>[] = [],
   revision = "a".repeat(64),
   publishedMatchesDraft = false;
@@ -106,6 +107,7 @@ const fetchImpl: typeof fetch = async (url, init) => {
       ok: true,
       config: {
         revision,
+        capabilities: { changedPaths: advertisePaths },
         draft: { checks },
         totalChecks: checks.length,
         publishedVersion: publications + 1,
@@ -203,7 +205,7 @@ test("bootstrap pauses before config writes for funding and resumes publication 
     name: context.name,
     repositoryPath: repository,
     client: "codex" as const,
-    checks: [check],
+    checks: [{ ...check, changedPaths: ["src/**"] }],
     features: "Unit tests",
     publish: true,
     terraform: true,
@@ -220,6 +222,10 @@ test("bootstrap pauses before config writes for funding and resumes publication 
   fs.mkdirSync(path.dirname(baseConfig), { recursive: true });
   fs.writeFileSync(baseConfig, "[otel]\nlog_user_prompt = true\n");
   funded = true;
+  await assert.rejects(() => bootstrapWorkspace({ name: context.name }, environment), /does not advertise changedPaths/);
+  assert.deepEqual(checks, []);
+  assert.equal(publications, 0);
+  advertisePaths = true;
   failPublicationResponse = true;
   await assert.rejects(
     () => bootstrapWorkspace({ name: context.name }, environment),
