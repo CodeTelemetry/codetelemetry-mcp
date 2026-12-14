@@ -62,6 +62,23 @@ test("installed Connect and its Kiro and Cursor collectors use only the public c
     assert.ok(result.tools.some(tool => tool.name === "import_history"));
     assert.ok(result.tools.some(tool => tool.name === "onboard"));
     for (const name of ["seed_grader_config", "get_grader_config", "update_grader_config"]) assert.ok(result.tools.some(tool => tool.name === name), `installed MCP advertises ${name}`);
+    const checkout = path.join(customer, "project");
+    fs.mkdirSync(checkout);
+    fs.writeFileSync(path.join(checkout, "AGENTS.md"), "Introduction\n".repeat(400) + "Run `task lint`");
+    fs.writeFileSync(path.join(checkout, "Taskfile.yml"), "tasks:\n  test: {}\n  lint: {}\n");
+    const seedPage = async (offset: number) => {
+      const reply = await client.callTool({ name: "seed_grader_config", arguments: {
+        repositoryPath: checkout, features: "testing", changedFiles: ["app/main.ts"], limit: 1, offset,
+      } });
+      assert.equal(reply.isError, false);
+      return (reply.structuredContent as Record<string, unknown>).seed as { candidates: { command: string }[]; nextOffset?: number };
+    };
+    const first = await seedPage(0);
+    assert.equal(first.candidates[0]!.command, "task lint");
+    assert.equal(first.nextOffset, 1);
+    const second = await seedPage(first.nextOffset);
+    assert.equal(second.candidates[0]!.command, "task test");
+    assert.equal(second.nextOffset, undefined);
   } finally { await client.close(); }
   // The stable runtime must survive npm cache eviction and must not copy MCP or backend modules.
   const smoke = path.join(customer, "service.mjs");
