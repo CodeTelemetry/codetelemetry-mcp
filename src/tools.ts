@@ -640,6 +640,7 @@ const GRADER_MATCHER_PROP = obj({
   exclude: { type: "object", description: "Same node shape as include. Exclusions take precedence." },
 });
 const GRADER_CHECK_PROP = obj({
+  checkVersion: { type: "integer", minimum: 1, maximum: 1000000, description: "Library version returned by get_grader_config. Preserve it when editing. The service derives the saved version." },
   id: { type: "string", minLength: 1, maxLength: 128 },
   name: { type: "string", minLength: 1, maxLength: 120 },
   description: { type: "string", maxLength: 2000, description: "Source reference and rationale for how this check represents the requested instruction feature." },

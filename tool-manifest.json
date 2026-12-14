@@ -1,7 +1,7 @@
 {
   "serverName": "codetelemetry",
   "serverVersion": "0.15.1",
-  "registryHash": "e2055478857d404c94f03b46ff9ffd0d4963795506bc5ccd1538e314f6a16c25",
+  "registryHash": "209dfc871b25319d1222eeabeebe5d632195e71d42d2fdc123c65d869b9f8750",
   "toolCount": 42,
   "tools": [
     {
@@ -1513,6 +1513,12 @@
             "items": {
               "type": "object",
               "properties": {
+                "checkVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000,
+                  "description": "Library version returned by get_grader_config. Preserve it when editing. The service derives the saved version."
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1,
@@ -1858,6 +1864,12 @@
             "items": {
               "type": "object",
               "properties": {
+                "checkVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000,
+                  "description": "Library version returned by get_grader_config. Preserve it when editing. The service derives the saved version."
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1,

@@ -442,7 +442,7 @@ test("path and baseline checks round trip and stay intact in a local artifact", 
   const session = new OnboardingSession();
   session.setKey("cot_" + "gradertestsynthetic0000000001", "pasted");
   const baseline = { reason: "Existing fixture failure", baselineEvidence: "Reproduces on the default branch" };
-  const check = { id: "client", name: "Client tests", category: "unit_test", weight: 2,
+  const check = { id: "client", checkVersion: 3, name: "Client tests", category: "unit_test", weight: 2,
     enabled: true, minimumOccurrences: 1, aggregationMode: "once", satisfactionMode: "successful",
     matcherRule: { include: { field: "operation", operator: "equals", value: "test" } },
     changedPaths: ["client/**/*.ts", "libs/ui/"], knownFailure: { ...baseline, failedTests: 1, passedTests: 10 } };
@@ -466,7 +466,8 @@ test("path and baseline checks round trip and stay intact in a local artifact", 
     ["a/".repeat(16) + "b"], ["a".repeat(121)], Array.from({ length: 17 }, (_, i) => String(i))]) {
     assert.equal((await update([{ ...check, changedPaths: paths }])).error, "bad_input");
   }
-  for (const bad of [{ beforePush: true }, { satisfactionMode: "observed" }, { knownFailure: { ...baseline, reason: "  " } },
+  for (const bad of [{ checkVersion: 0 }, { checkVersion: 1.5 }, { checkVersion: 1000001 },
+    { beforePush: true }, { satisfactionMode: "observed" }, { knownFailure: { ...baseline, reason: "  " } },
     { knownFailure: { ...baseline, failedTests: 2 } }, { knownFailure: { ...baseline, passedTests: 4 } },
     { knownFailure: { ...baseline, failedTests: -1 } }, { knownFailure: baseline, evidenceRequirement: "tests_executed" }]) {
     assert.equal((await update([{ ...check, ...bad }])).error, "bad_input");
