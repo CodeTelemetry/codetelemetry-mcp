@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.15.1", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.16.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.1 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.9.2 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.1 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.9.2 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.9.1 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.9.2 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -503,19 +503,32 @@ Existing local seeding and direct configuration remain available below.
 Ask, for example: **"Use AGENTS.md and our security-review skill to grade unit
 tests, lint, and security-review skill invocation. Ignore the writing style rules."**
 
-The agent calls `seed_grader_config` with the repository directory and your
-`features` description. Discovery includes nested packages and repository skills
-under `.agents/skills`, `.claude/skills`, and `.codex/skills`. Additional user
-skills can be selected explicitly through `skillPaths`; your home directory is
-never scanned automatically.
+Call `seed_grader_config` with a project directory and a `features` description.
+Starting in a package also reads the ancestor instructions up to the nearest
+Git root. Root `AGENTS.md`, `CONTRIBUTING.md` and `CLAUDE.md` take priority.
+Contributor skills come from `.agents/skills`, `.claude/skills`, and
+`.codex/skills`. Use `skillPaths` to select additional skills explicitly.
+The server does not scan home directories or follow symbolic links.
 
-Command candidates come from npm/pnpm/yarn/bun scripts, Composer scripts,
-Make/Just/Rake targets, pytest/Ruff/mypy configuration, tox/nox, Go, Cargo,
-Maven/Gradle, .NET project files, Swift, Mix, and CMake test configuration.
-Declared tasks and inferred conventions are labelled separately. Discovery is
-bounded, skips dependency/generated/hidden directories, does not follow links,
-and reports truncation or unreadable sources. Narrow the repository directory
-when a large monorepo hits the limits. No task is executed.
+Examples in instructions come before inferred commands. Discovery recognizes
+plain inline commands, fenced command lines, Taskfile targets, npm/pnpm/yarn/bun
+and Composer scripts, Make/Just/Rake targets, pytest/Ruff/mypy configuration,
+tox/nox, Go, Cargo, Maven/Gradle, .NET, Swift, Mix and CMake test configuration.
+It never executes a discovered command. Review suggested matchers, particularly
+placeholders such as `<crate>`, before enabling them.
+
+Provide `changedFiles` as repository-relative paths to focus the ranking on
+specific modules or uncommitted work. Otherwise discovery uses a local Git
+comparison with origin/HEAD, falling back to main or master. It also reports
+a missing root AGENTS.md when the local base has one. No fetch is performed.
+Repeated commands are grouped, and ambiguous package matches start disabled.
+
+Keep the checkout and inputs stable when paging. Pass `nextOffset` as
+`offset` for more commands or `nextSourceOffset` as `sourceOffset` for more
+source text. Each response includes at most 30 candidates and 12 sources.
+The scan considers up to 4,000 entries, 768 files and 4 MiB of text, with
+64 KiB per file and 1,024 candidate definitions. Check `skipped` for counts
+and examples of omitted paths. Narrow the directory for a deeper scan.
 
 The calling agent uses your description to select relevant checks and translate
 instruction features into observable command or tool-use matchers. It should

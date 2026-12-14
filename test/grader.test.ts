@@ -69,11 +69,12 @@ test("seeds omit checkout paths and do not grant duplicate package credit", (t) 
     f.write(pkg + "/package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
   }
   const seed = seedGraderConfig({ root: f.root, repositoryId: "demo", features: "Test and build" });
-  assert.equal(seed.candidates.length, 3);
+  assert.equal(seed.candidates.length, 2);
   assert(!JSON.stringify(seed.candidates).includes(f.root));
   assert(!JSON.stringify(seed.candidates).includes("workingDirectory"));
   const scripts = seed.candidates.filter(c => c.command === "npm run test");
-  assert.equal(scripts.length, 2);
+  assert.equal(scripts.length, 1);
+  assert.equal(scripts[0]?.alsoDeclared, 1);
   assert(scripts.every(c => !c.check.enabled && c.check.repositoryId === "demo"));
   assert(seed.warnings.some(w => w.includes("npm run test")));
   const build = seed.candidates.find(c => c.command === "make build")!;
@@ -137,7 +138,7 @@ test("seed bounds malformed/oversized sources, skips links and never scans globa
   fs.symlinkSync(path.join(f.root, "external/SKILL.md"), path.join(f.root, "external/AGENTS.md"));
   const result = seedGraderConfig({ root: f.root, features: "Review" });
   assert.equal(result.truncated, true);
-  assert.equal(result.sources[0]?.text.length, 3000);
+  assert.equal(result.sources[0]?.text.length, 10_000);
   assert.ok(result.warnings.some((w) => w.includes("Invalid JSON")));
   assert.ok(result.warnings.some((w) => w.includes("oversized")));
   assert.ok(result.sources.every((s) => !s.path.startsWith("linked/")));
@@ -473,4 +474,129 @@ test("path and baseline checks round trip and stay intact in a local artifact", 
     assert.equal((await update([{ ...check, ...bad }])).error, "bad_input");
   }
   assert.equal(sent.length, 2);
+});
+
+test("root instructions lead, task files add names only and runtime skills stay out", t => {
+  const f = fixture(t);
+  const guide = "context\n".repeat(1100) + [
+    "Run `task build` and `task test` before submitting.",
+    "`cargo clippy --all-targets -- -D warnings`",
+    "`cargo test -p <crate>`",
+    "`npm run client-generators`",
+    "`git diff --check`",
+    "`./mvnw -pl api -am -Dtest=ParserTest test`",
+    "`task clean`", "`npm test && touch DANGER`",
+  ].join("\n");
+  f.write("AGENTS.md", guide);
+  f.write("CONTRIBUTING.md", "`uv run pytest --cov=sample`\n`uv run pre-commit run --all-files`");
+  f.write("CLAUDE.md", "Unit tests");
+  f.write("Taskfile.yml", "version: '3'\ntasks:\n  build:\n    cmds: [touch DANGER]\n  lint:\n    test: not_a_target\n  'check:types': {}\n");
+  f.write("gateway/src/main/resources/agent-skills/quiz/SKILL.md", "PRODUCT PROMPT");
+  f.write(".agents/skills/aaa/SKILL.md", "Copywriting");
+  f.write(".claude/skills/zzz/SKILL.md", "Contrasts and accessible graphics");
+  f.write("go.mod", "module example");
+  f.write("fixtures/go.mod", "module fixture");
+  f.write("package.json", JSON.stringify({ scripts: { test: "vitest", "test:watch": "vitest --watch", lint: "eslint ." } }));
+  const opts = { root: f.root, features: "accessible graphics", repositoryId: "example" };
+  const page = seedGraderConfig(opts);
+  assert.equal(page.sources[0]?.text, guide);
+  assert.equal(page.sources[0]?.truncated, false);
+  assert.deepEqual(page.sources.map(doc => doc.path), ["AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md",
+    ".claude/skills/zzz/SKILL.md", ".agents/skills/aaa/SKILL.md"]);
+  const all = [...page.candidates];
+  for (let offset = page.nextOffset; offset !== undefined;) {
+    const next = seedGraderConfig({ ...opts, offset });
+    all.push(...next.candidates);
+    assert.ok(next.nextOffset === undefined || next.nextOffset > offset);
+    offset = next.nextOffset;
+  }
+  assert.deepEqual(all.slice(0, 8).map(c => c.command), ["task build", "task test", "cargo clippy --all-targets -- -D warnings",
+    "cargo test -p <crate>", "npm run client-generators", "git diff --check", "./mvnw -pl api -am -Dtest=ParserTest test",
+    "uv run pytest --cov=sample"]);
+  assert.equal(all.find(c => c.command === "cargo test -p <crate>")?.check.enabled, false);
+  assert.equal(all.filter(c => c.command === "task build").length, 1);
+  assert.ok(all.some(c => c.command === "task lint"));
+  assert.ok(all.some(c => c.command === "task check:types"));
+  assert.ok(!all.some(c => c.command.includes("DANGER") || c.command === "npm run test" || c.command === "task clean"));
+  assert.ok(!JSON.stringify(page).includes("PRODUCT PROMPT"));
+  assert.equal(page.skipped.filter(s => s.reason.includes("fixture")).length, 1);
+  assert.equal(fs.existsSync(path.join(f.root, "DANGER")), false);
+});
+
+test("candidate ranking crosses the first thirty, groups repeated modules and respects a virtual change list", t => {
+  const f = fixture(t);
+  for (let i = 0; i < 45; i++) {
+    f.write("module" + i + "/pom.xml", "<project/>");
+    f.write("module" + i + "/Makefile", "test-" + i + ":\n");
+  }
+  f.write("module44/Makefile", "test-browser:\ntest-api:\n");
+  const options = { root: f.root, features: "browser", changedFiles: ["module44/file.ts"], limit: 4 };
+  const first = seedGraderConfig(options);
+  assert.equal(first.candidates[0]?.command, "make test-browser");
+  const repeated = first.candidates.find(c => c.command === "mvn test")!;
+  assert.equal(repeated.source, "module44/pom.xml");
+  assert.equal(repeated.alsoDeclared, 44);
+  assert.equal(repeated.check.enabled, false);
+  const ids = new Set(first.candidates.map(c => c.check.id));
+  assert.equal(first.nextOffset, 4);
+  for (let offset = first.nextOffset; offset < first.totalCandidates;) {
+    const page = seedGraderConfig({ ...options, offset });
+    assert.ok(page.candidates.length && page.candidates.length <= 4);
+    for (const c of page.candidates) { assert.ok(!ids.has(c.check.id)); ids.add(c.check.id); }
+    offset += page.candidates.length;
+  }
+  assert.equal(ids.size, 47);
+  assert.equal(first.warnings.filter(w => /More commands/.test(w)).length, 1);
+});
+
+test("subdirectory seed reads parent documents up to the checkout and reports a local default-branch gap", async t => {
+  const f = fixture(t);
+  const { execFileSync } = await import("node:child_process");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+    "-c", "commit.gpgSign=false", "-c", "core.hooksPath=disabled", ...args],
+    { cwd: f.root, stdio: "ignore", timeout: 5000 });
+  git("init", "-b", "main");
+  f.write("AGENTS.md", "ROOT-ONLY");
+  f.write("CONTRIBUTING.md", "Run `task lint`");
+  f.write("project/src/Makefile", "test:\n");
+  f.write("sibling/AGENTS.md", "SIBLING");
+  git("add", ".");
+  git("commit", "-m", "base");
+  git("checkout", "-b", "feature");
+  git("rm", "AGENTS.md");
+  git("commit", "-m", "remove");
+  const seed = seedGraderConfig({ root: path.join(f.root, "project/src"), features: "testing" });
+  assert.ok(seed.warnings.some(w => w.includes("AGENTS.md") && w.includes("main")));
+  assert.deepEqual(seed.sources.map(s => s.path), ["CONTRIBUTING.md"]);
+  assert.ok(!JSON.stringify(seed).includes("ROOT-ONLY"));
+  assert.equal(seed.candidates[0]?.command, "task lint");
+  assert.ok(!JSON.stringify(seed).includes("SIBLING"));
+});
+
+test("instruction and command paging are independent and reject invalid tool offsets", async t => {
+  const f = fixture(t);
+  const long = "資料🙂\n".repeat(5000);
+  f.write("AGENTS.md", long);
+  f.write("CONTRIBUTING.md", "Contributing");
+  f.write("Taskfile.yaml", "tasks:\n  test: {}\n  lint: {}\n");
+  const args = { features: "unit tests", repositoryPath: f.root, limit: 1, changedFiles: ["app/src.ts"] };
+  const ctx = { session: new OnboardingSession() };
+  const read = async (extra: Record<string, unknown>) => callTool("seed_grader_config", { ...args, ...extra }, ctx);
+  let sourceOffset = 0, joined = "";
+  for (let i = 0; i < 20; i++) {
+    const reply: any = await read({ sourceOffset });
+    assert.equal(reply.ok, true);
+    assert.equal(reply.seed.candidates.length, 1);
+    assert.equal(reply.seed.nextOffset, 1);
+    const chunk = reply.seed.sources.map((s: {text:string}) => s.text).join("");
+    joined += chunk;
+    if (!reply.seed.nextSourceOffset) break;
+    assert.ok(chunk.length);
+    sourceOffset = reply.seed.nextSourceOffset;
+  }
+  assert.equal(joined, long + "Contributing");
+  for (const bad of [{ limit: 31 }, { offset: -1 }, { sourceOffset: 1.5 }, { changedFiles: ["/outside"] },
+    { changedFiles: ["a/../b"] }, { changedFiles: ["a\\b"] }, { changedFiles: Array(129).fill("src/main.ts") }]) {
+    assert.equal((await read(bad)).error, "bad_input");
+  }
 });

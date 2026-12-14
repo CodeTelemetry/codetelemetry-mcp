@@ -1,6 +1,7 @@
 // Local, bounded source discovery for Grader setup. Files are data: never import
 // a task file, evaluate a build system, or run a discovered command.
 import fs from "node:fs";
+import { discover, isDocument, taskfile } from "./graderDiscovery.ts";
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
@@ -26,22 +27,20 @@ export type GraderCheck = {
 export type GraderSeed = {
   features: string;
   sources: Array<{ path: string; kind: "instructions" | "skill"; text: string; truncated: boolean }>;
-  candidates: Array<{ source: string; command: string; inferred: boolean; check: GraderCheck }>;
+  candidates: Array<{ source: string; command: string; inferred: boolean; alsoDeclared?: number; check: GraderCheck }>;
   warnings: string[];
+  totalCandidates: number;
+  nextOffset?: number;
+  nextSourceOffset?: number;
+  skipped: Array<{ reason: string; count: number; examples: string[] }>;
   truncated: boolean;
 };
 
-const SKIP = new Set(["node_modules", "vendor", "dist", "build", "target", "coverage", "__pycache__", "venv", "env"]);
-const TASK_FILES = new Set([
-  "package.json", "Makefile", "makefile", "GNUmakefile", "justfile", "Justfile",
-  "pyproject.toml", "tox.ini", "noxfile.py", "go.mod", "Cargo.toml", "pom.xml",
-  "build.gradle", "build.gradle.kts", "composer.json", "Rakefile", "mix.exs", "Package.swift", "CMakeLists.txt",
-]);
 const MAX_FILE_BYTES = 64 * 1024;
-const MAX_ENTRIES = 4000;
 const MAX_CANDIDATES = 30;
-const MAX_SOURCE_CHARS = 6000;
-const MAX_DEPTH = 6;
+const MAX_POOL = 1024;
+const MAX_SOURCES = 12;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 /** No-follow open, bounded read, and fstat avoid links, FIFOs, and growth races. */
 function readSource(file: string): string {
@@ -74,7 +73,7 @@ function category(name: string): string | undefined {
   if (/(?:^|[:_\-])(test|tests|spec|unit)(?:$|[:_\-])/.test(name)) return "unit_test";
   if (/audit|security/.test(name)) return "security_validation";
   if (/lint|check|typecheck|type-check|format|verify/.test(name)) return "static_analysis";
-  if (/^build$|^compile$/.test(name)) return "environment_validation";
+  if (/(?:^|[:_-])(?:build|compile|codegen|generate|generators?)(?:$|[:_-])/.test(name)) return "environment_validation";
   return undefined;
 }
 const condition = (field: string, value: string | string[]): GraderMatcherNode => ({
@@ -90,30 +89,88 @@ const targetMatcher = (executable: string, target: string): GraderMatcherNode =>
   { any: [condition("operation", target), condition("normalizedArguments", [target])] },
 ] });
 
-export function seedGraderConfig(options: { root: string; features: string; skillPaths?: string[]; repositoryId?: string }): GraderSeed {
+type SeedOptions = {
+  root: string; features: string; skillPaths?: string[]; repositoryId?: string;
+  changedFiles?: string[]; offset?: number; limit?: number; sourceOffset?: number;
+};
+
+// Extract plain examples only. No evaluation, substitutions or shell pipelines.
+function commands(text: string, emit: (command: string, name: string, matcher: GraderMatcherNode) => void) {
+  const tools = new Set(["make", "task", "just", "rake", "cargo", "mvn", "mvnw", "gradle", "gradlew",
+    "uv", "pytest", "python", "python3", "go", "git", "pre-commit", "ruff", "dotnet", "ctest", "tox"]);
+  const parse = (example: string) => {
+    const command = example.trim().replace(/^\$\s+/, "");
+    if (!command || command.length > 256 || /[^a-zA-Z0-9._/@:+*,= \t-]/.test(command.replace(/<[\w-]+>/g, "placeholder")) ||
+        /(?:password|api[-_]?key|token=|secret=|--watch|--fix\b|--dry-run|--no-run|--collect-only|--help|--version|--listTests)/i.test(command)) return;
+    const [raw, ...args] = command.split(/\s+/);
+    const exe = raw!.replace(/^\.\//, "");
+    if (args.length > 24 || args.some(arg => arg.length > 96)) return;
+    if (["npm", "pnpm", "yarn", "bun"].includes(exe)) {
+      const task = args[0] === "run" ? args[1] : args[0];
+      if (!task || !/^[\w][\w.:-]*$/.test(task) || !category(task.toLowerCase())) return;
+      emit(command, task, { all: [
+        condition("source", "shell"), condition("executable", exe), condition("packageScript", task),
+        ...args.slice(args[0] === "run" ? 2 : 1).filter(a => a !== "--").map(a => condition("normalizedArguments", [a])),
+      ] });
+      return;
+    }
+    if (!tools.has(exe) || /\b(?:deploy|publish|release|install|clean|serve|watch|push|fix)\b/.test(command)) return;
+    const label = command.toLowerCase();
+    const name = /clippy|fmt|pre-commit|checkstyle|lint|format|diff --check|vet|check/.test(label) ? "check"
+      : /pytest|test|tox|spec|verify/.test(label) ? "test" : /build|compile/.test(label) ? "build" : "";
+    if (!name || (exe === "git" && !/^git diff --check(?: |$)/.test(command))) return;
+    if (["task", "make", "just", "rake"].includes(exe) && args.length === 1) emit(command, name, targetMatcher(exe, args[0]!));
+    else {
+      const operation = ["cargo", "go", "git", "dotnet", "mvn", "gradle"].includes(exe) && args[0] && !args[0].startsWith("-") ? args.shift() : undefined;
+      emit(command, name, shell(exe, args.filter(a => a !== "--"), operation));
+    }
+  };
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length > 1024) continue;
+    if (line.includes("`")) {
+      for (const match of line.matchAll(/`([^`]+)`/g)) parse(match[1]!);
+    } else parse(line.replace(/^\s*(?:[-*+] |\d+\. )?(?:run |execute )?/i, ""));
+  }
+}
+
+export function seedGraderConfig(options: SeedOptions): GraderSeed {
   const root = fs.realpathSync(options.root);
   // MCP hosts sometimes launch in HOME. That is not consent to discover
   // global skill libraries; those files need explicit skillPaths selection.
   const home = fs.realpathSync(os.homedir());
   if (root === home || root === path.parse(root).root) throw new Error("Choose a project directory as repositoryPath; select global SKILL.md files explicitly with skillPaths.");
   if (!fs.statSync(root).isDirectory()) throw new Error("repositoryPath must be a directory");
-  const result: GraderSeed = { features: options.features, sources: [], candidates: [], warnings: [], truncated: false };
-  let entries = 0;
-  let sourceChars = 0;
+  const result: GraderSeed = { features: options.features, sources: [], candidates: [], totalCandidates: 0, skipped: [], warnings: [], truncated: false };
+  const notes = new Set<string>();
+  const note = (message: string) => { if (notes.size < 8) notes.add(message.slice(0, 200)); };
+  const skip = (reason: string, file: string) => {
+    let item = result.skipped.find(row => row.reason === reason);
+    if (!item) result.skipped.push(item = { reason, examples: [], count: 0 });
+    item.count++;
+    if (item.examples.length < 3) item.examples.push(file.slice(0, 96));
+    result.truncated = true;
+  };
+  const plan = discover(root, home, options.features, options.changedFiles, skip, note);
   const visited = new Set<string>();
   const seenCandidates = new Set<string>();
-  const warn = (message: string) => { if (result.warnings.length < 12) result.warnings.push(message); result.truncated = true; };
+  let bytes = 0;
+  type Ranked = { candidate: GraderSeed["candidates"][number]; rank: number; instruction: boolean };
+  const pool: Ranked[] = [];
+  const documents: Array<{ file: string; text: string; rank: number }> = [];
   const add = (file: string, command: string, label: string, matcher: GraderMatcherNode, inferred = false) => {
     const kind = category(label.toLowerCase());
     if (!kind || command.length > 256 || /[\r\n\x00]/.test(command)) return;
-    const source = path.relative(root, file).split(path.sep).join("/");
+    const source = plan.relative(file);
     const identity = `${options.repositoryId ?? root}\0${source}\0${command}`;
     if (seenCandidates.has(identity)) return;
+    if (pool.length >= MAX_POOL) { note("Command discovery limit reached."); result.truncated = true; return; }
     seenCandidates.add(identity);
-    if (result.candidates.length >= MAX_CANDIDATES) { warn("Command candidate limit reached; narrow repositoryPath to inspect another package."); return; }
     // A local checkout is not a recorded command field. Keep the source
     // for review and disambiguate duplicate scripts after discovery.
-    result.candidates.push({ source, command, inferred, check: {
+    const instruction = isDocument(file);
+    const rank = (instruction ? (path.dirname(file) === plan.repo ? 1000 : 500) : 0) +
+      (inferred ? 0 : 4) + plan.score(file, command);
+    pool.push({ rank, instruction, candidate: { source, command, inferred, check: {
       id: `seed-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`,
       name: `${categoryNames[kind]} · ${command}`.slice(0, 120), category: kind,
       description: [
@@ -121,26 +178,39 @@ export function seedGraderConfig(options: { root: string; features: string; skil
         "Ignore watch, list-only, dry-run, no-run, help and version flags listed below.",
         inferred ? `Inferred from ${source}. Confirm the command in project docs.` : `Declared in ${source}.`,
       ].join(" ").slice(0, 2000),
-      weight: 1, satisfactionMode: "successful", minimumOccurrences: 1, aggregationMode: "once", enabled: true,
+      weight: 1, satisfactionMode: "successful", minimumOccurrences: 1, aggregationMode: "once", enabled: !/<[^>]+>/.test(command),
       ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}),
       matcherRule: { include: matcher,
         exclude: { field: "normalizedArguments", operator: "contains", value: ["--watch", "--watchAll", "--collect-only", "--listTests", "--dry-run", "--no-run", "--help", "--version"] } },
-    } });
+    } } });
   };
   const inspect = (file: string) => {
     if (visited.has(file)) return;
     visited.add(file);
     const name = path.basename(file);
+    if (bytes > MAX_BYTES - MAX_FILE_BYTES || visited.size > 768) {
+      skip("Source read limit", plan.relative(file)); return;
+    }
     let text: string;
-    try { text = readSource(file); } catch { warn(`Skipped unreadable, linked, or oversized source: ${path.relative(root, file)}`); return; }
-    if (/^agents\.md$/i.test(name) || name === "SKILL.md") {
-      const remaining = MAX_SOURCE_CHARS - sourceChars;
-      if (remaining <= 0 || result.sources.length >= 12) { warn("Instruction budget reached; use a narrower repositoryPath or fewer skillPaths."); return; }
-      const clipped = text.slice(0, Math.min(3000, remaining));
-      sourceChars += clipped.length;
-      const truncated = clipped.length !== text.length;
-      if (truncated) result.truncated = true;
-      result.sources.push({ path: path.relative(root, file).split(path.sep).join("/"), kind: name === "SKILL.md" ? "skill" : "instructions", text: clipped, truncated });
+    try { text = readSource(file); bytes += Buffer.byteLength(text); }
+    catch { skip("Unreadable, linked or oversized files", plan.relative(file)); return; }
+    if (isDocument(file) || name === "SKILL.md") {
+      if (isDocument(file)) commands(text, (command, label, matcher) => add(file, command, label, matcher));
+      documents.push({ file, text, rank: plan.score(file, text.slice(0, 4096)) });
+      return;
+    }
+    if (pool.length >= MAX_POOL) { skip("Command discovery limit", plan.relative(file)); return; }
+    if (taskfile.test(name)) {
+      let inTasks = false, indent = 0;
+      for (const line of text.split(/\r?\n/)) {
+        if (/^tasks:\s*(?:#.*)?$/.test(line)) { inTasks = true; continue; }
+        if (!inTasks || /^\s*(?:#|$)/.test(line)) continue;
+        if (/^\S/.test(line)) break;
+        const row = /^( +)["']?([a-zA-Z0-9][\w:.-]{0,79})["']?:(?:\s|$)/.exec(line);
+        if (!row) continue;
+        indent ||= row[1]!.length;
+        if (row[1]!.length === indent) add(file, "task " + row[2], row[2]!, targetMatcher("task", row[2]!));
+      }
       return;
     }
     if (name === "package.json" || name === "composer.json") {
@@ -156,13 +226,14 @@ export function seedGraderConfig(options: { root: string; features: string; skil
           // Discovery never runs scripts. Obvious watch/list/fix placeholders do
           // not seed a requirement that claims successful validation.
           if (/--(?:watch|fix|collect-only|listTests|dry-run)\b|no test specified|echo\s+["']?no tests/i.test(body)) continue;
+          if (/^\s*vitest(?:\s|$)/.test(body) && !/(?:^|\s)(?:run|--run)(?:\s|$)/.test(body)) continue;
           if (/format/i.test(task) && !/--check|--list-different|--check-formatted/.test(body)) continue;
           add(file, `${name === "composer.json" ? "composer" : runner} run ${task}`, task,
             name === "composer.json" ? shell("composer", [task], "run") : { all: [
               condition("source", "shell"), { field: "executable", operator: "in", value: ["npm", "pnpm", "yarn", "bun"] }, condition("packageScript", task),
             ] });
         }
-      } catch { warn(`Invalid JSON in ${path.relative(root, file)}`); }
+      } catch { skip("Invalid JSON", plan.relative(file)); }
       return;
     }
     if (/^(?:GNUmakefile|[Mm]akefile|[Jj]ustfile|Rakefile)$/.test(name)) {
@@ -198,76 +269,93 @@ export function seedGraderConfig(options: { root: string; features: string; skil
     else if (name.endsWith(".csproj") || name.endsWith(".fsproj")) conventional(`dotnet test ${name}`, "test", "dotnet", ["<path>"], "test");
     else if (name === "CMakeLists.txt" && /enable_testing\s*\(|include\s*\(\s*CTest\s*\)/i.test(text)) conventional("ctest --test-dir build", "test", "ctest", ["--test-dir", "build"]);
   };
-  const walk = (directory: string, depth: number, skillsOnly = false) => {
-    if (depth > MAX_DEPTH) { warn("Directory depth limit reached."); return; }
-    const children: fs.Dirent[] = [];
-    try {
-      const handle = fs.opendirSync(directory);
-      try {
-        let entry: fs.Dirent | null;
-        while ((entry = handle.readSync()) !== null) {
-          if (++entries > MAX_ENTRIES) { warn("File discovery limit reached."); break; }
-          children.push(entry);
-        }
-      } finally { handle.closeSync(); }
-      children.sort((a, b) => a.name.localeCompare(b.name));
-    } catch { warn(`Skipped unreadable directory: ${path.relative(root, directory)}`); return; }
-    // Root instructions and task files precede nested packages.
-    for (const entry of children) {
-      const file = path.join(directory, entry.name);
-      if (entry.isFile() && (skillsOnly ? entry.name === "SKILL.md" : /^agents\.md$/i.test(entry.name) || entry.name === "SKILL.md" || TASK_FILES.has(entry.name) || /\.(?:csproj|fsproj)$/.test(entry.name))) inspect(file);
-    }
-    for (const entry of children) {
-      if (entries >= MAX_ENTRIES) return;
-      if (!entry.isDirectory() || SKIP.has(entry.name)) continue;
-      const child = path.join(directory, entry.name);
-      if (entry.name.startsWith(".")) {
-        if ([".claude", ".codex", ".agents"].includes(entry.name)) {
-          const skills = path.join(child, "skills");
-          try { if (fs.lstatSync(skills).isDirectory()) walk(skills, depth + 1, true); } catch { /* absent */ }
-        }
-        continue;
-      }
-      walk(child, depth + 1, skillsOnly);
-    }
-  };
-  walk(root, 0);
-  // User-selected external skills are explicit inputs; nothing in the home
-  // directory is discovered implicitly. Reject symlinked path components.
+  for (const file of plan.instructions) inspect(file);
   for (const selected of options.skillPaths ?? []) {
     const absolute = path.resolve(root, selected);
     if (fs.realpathSync(absolute) !== absolute) throw new Error("skillPaths must not contain symbolic links");
     if (path.basename(absolute) !== "SKILL.md") throw new Error("skillPaths must name SKILL.md files");
     inspect(absolute);
   }
-  // A single command cannot distinguish packages that do not report a
-  // directory. Keep an ambiguous seed from crediting all of them at once.
+  // Reserve space for the most relevant contributor skills before large manifest trees.
+  for (const file of plan.skills.slice(0, MAX_SOURCES)) inspect(file);
+  for (const file of plan.tasks) inspect(file);
+  for (const file of plan.skills.slice(MAX_SOURCES)) inspect(file);
+  const sourceRank = new Map(plan.instructions.map((name, i) => [name, i]));
+  documents.sort((a, b) => (sourceRank.get(a.file) ?? Infinity) - (sourceRank.get(b.file) ?? Infinity) || b.rank - a.rank);
+  pool.sort((a, b) => b.rank - a.rank);
+  const unique = new Map<string, Ranked>();
   const groups = new Map<string, GraderSeed["candidates"]>();
-  for (const candidate of result.candidates) {
-    const key = JSON.stringify(candidate.check.matcherRule.include);
+  for (const row of pool) {
+    const c = row.candidate;
+    const prior = unique.get(c.command);
+    if (prior) {
+      prior.candidate.alsoDeclared = (prior.candidate.alsoDeclared ?? 0) + 1;
+      // A convention duplicated across modules is unsafe to credit without
+      // package scope. A root instruction can also name the root task itself.
+      if (!prior.instruction || path.dirname(prior.candidate.source) !== path.dirname(c.source)) {
+        prior.candidate.check.enabled = false;
+        note("Multiple sources match " + c.command + ". Check the recorded package scope before enabling it.");
+      }
+      continue;
+    }
+    unique.set(c.command, row);
+    const key = JSON.stringify(c.check.matcherRule.include);
     const group = groups.get(key) ?? [];
-    group.push(candidate);
+    group.push(c);
     groups.set(key, group);
+    result.candidates.push(c);
   }
+  // Compute ambiguity across the entire bounded pool, before slicing a page.
   for (const group of groups.values()) {
     if (group.length < 2) continue;
-    if (result.warnings.length < 12) result.warnings.push(
-      `Multiple sources match ${group[0]!.command}. Check the recorded package scope before enabling these candidates.`,
-    );
+    note("Multiple sources match " + group[0]!.command + ". Check the recorded package scope before enabling these candidates.");
     for (const { check } of group) check.enabled = false;
   }
-  // MCP carries both a pretty text projection and structured content. Bound
-  // both, including escaped/non-ASCII source text, before returning a useful
-  // partial seed instead of losing the whole response to the transport cap.
+  if (result.candidates.some(c => /<[^>]+>/.test(c.command))) note("Replace placeholders and verify the recorded arguments before enabling a command template.");
+  const offset = options.offset ?? 0, sourceOffset = options.sourceOffset ?? 0;
+  result.totalCandidates = result.candidates.length;
+  result.candidates = result.candidates.slice(offset, offset + Math.min(MAX_CANDIDATES, options.limit ?? MAX_CANDIDATES));
+  let consumed = 0, remaining = 24_000;
+  for (const doc of documents) {
+    const start = Math.max(0, sourceOffset - consumed);
+    consumed += doc.text.length;
+    if (start >= doc.text.length || result.sources.length >= MAX_SOURCES || !remaining) continue;
+    let text = doc.text.slice(start, start + remaining);
+    if (/[\uD800-\uDBFF]$/.test(text)) { text = text.slice(0, -1); remaining = text.length; }
+    result.sources.push({ path: plan.relative(doc.file), kind: isDocument(doc.file) ? "instructions" : "skill",
+      text, truncated: start > 0 || start + text.length < doc.text.length });
+    remaining -= text.length;
+  }
+  result.warnings = [...notes];
+  for (const entry of result.skipped) result.warnings.push(entry.reason + " (" + entry.count + "). See skipped for examples.");
   const wireBytes = () => Buffer.byteLength(JSON.stringify(result)) + Buffer.byteLength(JSON.stringify(JSON.stringify(result, null, 2)));
-  while (wireBytes() > 52 * 1024) {
-    warn("Response budget reached; narrow repositoryPath or select fewer sources.");
+  // Reserve space for offsets and notices and at least one candidate, then
+  // remove the lowest-priority tail. Never shorten a root document for a skill.
+  while (wireBytes() > 50 * 1024) {
     if (result.candidates.length > 1) result.candidates.pop();
-    else if (result.sources.length) {
-      const source = result.sources[result.sources.length - 1]!;
-      if (source.text.length > 256) { source.text = source.text.slice(0, Math.floor(source.text.length / 2)); source.truncated = true; }
-      else result.sources.pop();
+    else if (result.sources.length > 1) result.sources.pop();
+    else if (result.skipped.some(entry => entry.examples.length > 1)) {
+      for (const entry of result.skipped) entry.examples.splice(1);
+    } else if (result.sources[0]?.text) {
+      const doc = result.sources[0];
+      doc.text = doc.text.slice(0, Math.floor(doc.text.length * 0.85)).replace(/[\uD800-\uDBFF]$/, "");
+      doc.truncated = true;
     } else break;
+  }
+  if (wireBytes() > 50 * 1024 || (result.sources.length && !result.sources[0]!.text)) {
+    throw new Error("Seed has too much escaped text for a useful page. Shorten features or select a narrower path.");
+  }
+  const next = offset + result.candidates.length;
+  if (next < result.totalCandidates) {
+    result.nextOffset = next;
+    result.warnings.push("More commands available. Continue with offset " + next + ".");
+    result.truncated = true;
+  }
+  const nextSource = sourceOffset + result.sources.reduce((n, source) => n + source.text.length, 0);
+  if (nextSource < consumed) {
+    result.nextSourceOffset = nextSource;
+    result.warnings.push("More instruction text available. Continue with sourceOffset " + nextSource + ".");
+    result.truncated = true;
   }
   return result;
 }
