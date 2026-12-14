@@ -505,7 +505,7 @@ tests, lint, and security-review skill invocation. Ignore the writing style rule
 
 Call `seed_grader_config` with a project directory and a `features` description.
 Starting in a package also reads the ancestor instructions up to the nearest
-Git root. Root `AGENTS.md`, `CONTRIBUTING.md` and `CLAUDE.md` take priority.
+Git root. Root `AGENTS.md`, `CONTRIBUTING.md` (including `.github/CONTRIBUTING.md`) and `CLAUDE.md` take priority.
 Contributor skills come from `.agents/skills`, `.claude/skills`, and
 `.codex/skills`. Use `skillPaths` to select additional skills explicitly.
 The server does not scan home directories or follow symbolic links.

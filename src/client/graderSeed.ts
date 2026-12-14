@@ -125,11 +125,14 @@ function commands(text: string, emit: (command: string, name: string, matcher: G
       emit(command, name, shell(exe, args.filter(a => a !== "--"), operation));
     }
   };
-  for (const line of text.split(/\r?\n/)) {
+  // Plain shell examples often wrap a selector onto the next line or
+  // explain it after whitespace and '#'. Keep the entire joined example
+  // subject to the same allowlist. Never split compound commands into parts.
+  for (const line of text.replace(/\\\r?\n[ \t]*/g, " ").split(/\r?\n/)) {
     if (line.length > 1024) continue;
     if (line.includes("`")) {
       for (const match of line.matchAll(/`([^`]+)`/g)) parse(match[1]!);
-    } else parse(line.replace(/^\s*(?:[-*+] |\d+\. )?(?:run |execute )?/i, ""));
+    } else parse(line.replace(/[ \t]+#.*$/, "").replace(/^\s*(?:[-*+] |\d+\. )?(?:run |execute )?/i, "").replace(/[ \t]+/g, " "));
   }
 }
 
@@ -168,7 +171,7 @@ export function seedGraderConfig(options: SeedOptions): GraderSeed {
     // A local checkout is not a recorded command field. Keep the source
     // for review and disambiguate duplicate scripts after discovery.
     const instruction = isDocument(file);
-    const rank = (instruction ? (path.dirname(file) === plan.repo ? 1000 : 500) : 0) +
+    const rank = (instruction ? (path.dirname(file) === plan.repo || source === ".github/CONTRIBUTING.md" ? 1000 : 500) : 0) +
       (inferred ? 0 : 4) + plan.score(file, command);
     pool.push({ rank, instruction, candidate: { source, command, inferred, check: {
       id: `seed-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`,

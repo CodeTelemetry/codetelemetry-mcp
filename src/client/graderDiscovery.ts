@@ -89,6 +89,13 @@ export function discover(root: string, home: string, features: string, changedFi
       const target = path.join(dir, name);
       try { if (fs.lstatSync(target).isFile()) instructions.add(target); } catch { /* absent */ }
     }
+    // The standard GitHub community file can be linked from AGENTS.md.
+    // Inspect just that file, never workflows or symlinks into a different tree.
+    const github = path.join(dir, ".github");
+    const guide = path.join(github, "CONTRIBUTING.md");
+    try {
+      if (fs.lstatSync(github).isDirectory() && fs.lstatSync(guide).isFile()) instructions.add(guide);
+    } catch { /* absent */ }
     if (dir === repo) break;
   }
   let entries = 0;
@@ -133,7 +140,8 @@ export function discover(root: string, home: string, features: string, changedFi
     }
   };
   walk(root, 0);
-  const rootDoc = (file: string) => path.dirname(file) === repo ? docs.indexOf(path.basename(file).toLowerCase()) : 3;
+  const rootDoc = (file: string) => relative(file) === ".github/CONTRIBUTING.md" ? 1
+    : path.dirname(file) === repo ? docs.indexOf(path.basename(file).toLowerCase()) : 3;
   if (metadata?.instructions && ![...instructions].some(file => rootDoc(file) === 0)) {
     note("AGENTS.md is absent from this checkout but present on " + metadata.base + ". Review the branch difference before grading.");
   }

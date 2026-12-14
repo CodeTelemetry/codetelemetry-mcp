@@ -600,3 +600,28 @@ test("instruction and command paging are independent and reject invalid tool off
     assert.equal((await read(bad)).error, "bad_input");
   }
 });
+
+test("root community guidance, trailing shell comments and continued module selectors survive discovery", t => {
+  const f = fixture(t);
+  f.write("AGENTS.md", [
+    "cargo test -p widget    # just the affected component",
+    "./mvnw -pl widget -am test \\",
+    "    -Dtest=WidgetTest \\",
+    "    -Dsurefire.failIfNoSpecifiedTests=false",
+    "cargo test && touch DANGER # never split chains",
+    "cargo test \\",
+    "   && touch DANGER",
+  ].join("\n"));
+  f.write(".github/CONTRIBUTING.md", "`uv run pytest --cov=widget`");
+  f.write(".github/workflows/AGENTS.md", "Unrelated material");
+  f.write(".agents/skills/example/SKILL.md", "example");
+  const page = seedGraderConfig({ root: f.root, features: "examples" });
+  assert.deepEqual(page.sources.map(s => s.path), ["AGENTS.md", ".github/CONTRIBUTING.md", ".agents/skills/example/SKILL.md"]);
+  assert.deepEqual(page.candidates.map(c => c.command), ["cargo test -p widget",
+    "./mvnw -pl widget -am test -Dtest=WidgetTest -Dsurefire.failIfNoSpecifiedTests=false", "uv run pytest --cov=widget"]);
+  const other = fixture(t);
+  other.write("CONTRIBUTING.md", "Outside the checkout");
+  const checkout = fixture(t);
+  fs.symlinkSync(other.root, path.join(checkout.root, ".github"), "junction");
+  assert.equal(seedGraderConfig({ root: checkout.root, features: "tests" }).sources.length, 0);
+});
