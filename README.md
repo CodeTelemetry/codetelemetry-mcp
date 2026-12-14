@@ -405,6 +405,7 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
 | `save_grader_draft` | Save selected backtested candidates with revision protection, to the default Grader or the one `grader` names; preserves unrelated checks and does not publish. |
 | `get_grader_config` | Read a page of the workspace's Grader draft, its revision, and published version. Lists the workspace's Graders; `grader` reads one other than the default. |
+| `preview_grader_session` | Test an unpublished draft against one workspace session. Inspect the evidence timestamp and up to 20 recent normalized commands. A running session may have more activity than the latest snapshot. |
 | `interpret_grader_command` | Preview how the service will record a shell command without executing it. Use an example without credentials or private arguments. |
 | `update_grader_config` | Add, update, or remove selected draft checks. Omit `features` to keep the existing focus. Review `config.warnings` before publishing. The server rejects stale revisions. Use publish_grader_config with the returned revision to apply it to future scoring. |
 | `get_github_pr_gate` | Read the workspace's GitHub PR gate as its settings page shows it: the policy, trusted repositories, the GitHub Actions workflow file to commit, the check to require, outstanding steps, and recent decisions. |
