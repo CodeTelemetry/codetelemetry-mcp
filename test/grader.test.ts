@@ -436,3 +436,40 @@ test("a call names one of the workspace's Graders by ID, and no ID is the defaul
   }
   assert.equal(requests.length, sent);
 });
+
+test("path and baseline checks round trip and stay intact in a local artifact", async t => {
+  const root = fixture(t).root;
+  const session = new OnboardingSession();
+  session.setKey("cot_" + "gradertestsynthetic0000000001", "pasted");
+  const baseline = { reason: "Existing fixture failure", baselineEvidence: "Reproduces on the default branch" };
+  const check = { id: "client", name: "Client tests", category: "unit_test", weight: 2,
+    enabled: true, minimumOccurrences: 1, aggregationMode: "once", satisfactionMode: "successful",
+    matcherRule: { include: { field: "operation", operator: "equals", value: "test" } },
+    changedPaths: ["client/**/*.ts", "libs/ui/"], knownFailure: { ...baseline, failedTests: 1, passedTests: 10 } };
+  const revision = "a".repeat(64);
+  const sent: unknown[] = [];
+  const ctx: ToolContext = { session, endpointsOverride: { apiBase: "https://example.test" }, fetchImpl: async (url, init) => {
+    if (String(url).endsWith("/configure")) sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true, config: { revision, draft: { checks: [check] }, capabilities: { changedPaths: true, knownFailure: true } } });
+  } };
+  const read = await callTool("get_grader_config", {}, ctx);
+  const checks = (read.config as { draft: { checks: unknown[] } }).draft.checks;
+  const update = (args: unknown[]) => callTool("update_grader_config", { expectedRevision: revision, upsertChecks: args }, ctx);
+  assert.equal((await update(checks)).ok, true);
+  assert.deepEqual(sent, [{ expectedRevision: revision, upsertChecks: [check] }]);
+  assert.equal((await update([{ ...check, knownFailure: baseline }])).ok, true);
+  const out: any = await callTool("write_grader_config_artifact", { repositoryPath: root, format: "terraform", features: "Client checks", checks }, ctx);
+  assert.equal(out.ok, true);
+  const hcl = fs.readFileSync(out.artifact.path, "utf8");
+  for (const item of ["changedPaths", "knownFailure", "client/**/*.ts", baseline.baselineEvidence]) assert.ok(hcl.includes(item));
+  for (const paths of [[], ["../src"], ["src//a"], ["src/a**"], ["/a"], ["a", "a"], ["**/**/**/**"],
+    ["a/".repeat(16) + "b"], ["a".repeat(121)], Array.from({ length: 17 }, (_, i) => String(i))]) {
+    assert.equal((await update([{ ...check, changedPaths: paths }])).error, "bad_input");
+  }
+  for (const bad of [{ beforePush: true }, { satisfactionMode: "observed" }, { knownFailure: { ...baseline, reason: "  " } },
+    { knownFailure: { ...baseline, failedTests: 2 } }, { knownFailure: { ...baseline, passedTests: 4 } },
+    { knownFailure: { ...baseline, failedTests: -1 } }, { knownFailure: baseline, evidenceRequirement: "tests_executed" }]) {
+    assert.equal((await update([{ ...check, ...bad }])).error, "bad_input");
+  }
+  assert.equal(sent.length, 2);
+});

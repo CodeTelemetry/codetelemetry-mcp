@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.15.0", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.15.1", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.0 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.9.1 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.0 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.9.1 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.9.0 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.9.1 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -538,6 +538,14 @@ and sends selected `upsertChecks` and/or `removeCheckIds` to
 unless named. A successful test check can use `evidenceRequirement: "tests_executed"`
 to require a positive test count. For a before-push rule such as `git diff --check`,
 use shell source, executable `git`, operation `diff` and required argument `--check`.
+Read `get_grader_config` first. When `config.capabilities.changedPaths` is true,
+use `changedPaths: ["src/**"]` to limit a check to sessions that edited a matching
+file. Use up to 16 distinct repository-relative patterns, each at most 120
+characters. When `config.capabilities.knownFailure` is true, `knownFailure`
+can record a `reason` and `baselineEvidence` for an existing failure.
+Include `failedTests` and `passedTests` when the command reports test counts.
+Neither option applies to a required before-push check.
+
 A concurrent edit returns `conflict`. Read again before retrying. An uncertain save must also
 be read back before retrying. Only selected check definitions and your feature
 description go to the server; source file text stays local to the MCP response.
