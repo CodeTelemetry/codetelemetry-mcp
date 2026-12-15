@@ -771,6 +771,9 @@ async function requestGrader(ctx: ToolContext, operation: "read" | "update" | "p
         (body.expectedRevision !== undefined && c.revision !== body.expectedRevision) ||
         !["ready", "partial", "unavailable"].includes(c.state) ||
         (c.state !== "ready" && c.score !== null) ||
+        (c.state === "ready" && (c.stale || c.truncated ||
+          (c.score !== null && (typeof c.score !== "number" || !Number.isFinite(c.score) || c.score < 0 || c.score > 100)))) ||
+        (c.state === "unavailable" && (c.commands !== undefined || c.checks !== undefined)) ||
         (c.state !== "unavailable" && (!Array.isArray(c.commands) || c.commands.length > 20 ||
           !Array.isArray(c.checks) || c.checks.length > 60))) {
       return { ok: false, error: "grader_unavailable", message: "The server did not confirm the requested session and draft." };

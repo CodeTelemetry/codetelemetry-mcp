@@ -646,6 +646,12 @@ test("draft preview binds a session and revision, including when evidence is inc
   }
   assert.equal(calls, 0);
   assert.deepEqual((await callTool(name, input, ctx)).config, config);
+  for (const fields of [{ published: true }, { revision: "b".repeat(64) }, { state: "ready", score: 120 },
+    { state: "ready", stale: true }, { state: "ready", truncated: true }, { state: "unavailable" }, { score: 90 },
+    { commands: Array(21).fill({}) }, { checks: Array(61).fill({}) }]) {
+    const bad = { ...ctx, fetchImpl: async () => Response.json({ ok: true, config: { ...config, ...fields } }) };
+    assert.equal((await callTool(name, input, bad)).error, "grader_unavailable");
+  }
   config.sessionId = "different";
   assert.equal((await callTool(name, input, ctx)).error, "grader_unavailable");
 });

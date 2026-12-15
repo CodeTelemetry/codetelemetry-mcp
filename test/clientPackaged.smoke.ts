@@ -61,7 +61,7 @@ test("installed Connect and its Kiro and Cursor collectors use only the public c
     const result = await client.listTools();
     assert.ok(result.tools.some(tool => tool.name === "import_history"));
     assert.ok(result.tools.some(tool => tool.name === "onboard"));
-    for (const name of ["seed_grader_config", "get_grader_config", "update_grader_config"]) assert.ok(result.tools.some(tool => tool.name === name), `installed MCP advertises ${name}`);
+    for (const name of ["seed_grader_config", "get_grader_config", "update_grader_config", "preview_grader_session"]) assert.ok(result.tools.some(tool => tool.name === name), `installed MCP advertises ${name}`);
     const checkout = path.join(customer, "project");
     fs.mkdirSync(checkout);
     fs.writeFileSync(path.join(checkout, "AGENTS.md"), "Introduction\n".repeat(400) + "Run `task lint`");
