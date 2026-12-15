@@ -55,7 +55,7 @@ import {
 
 /** The @codetelemetry/connect release this source is published as. Keep it in
  *  step with packages/connect/package.json; a test fails when they differ. */
-export const CONNECT_VERSION = "0.9.2";
+export const CONNECT_VERSION = "0.9.3";
 
 type Parsed = { _: string[]; flags: Record<string, string | boolean> };
 

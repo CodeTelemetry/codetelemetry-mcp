@@ -43,6 +43,7 @@ test("registry exposes the documented tools with JSON-schema inputs", () => {
     "list_published_sessions",
     "onboard",
     "plan_next_session",
+    "preview_grader_session",
     "publish_grader_config",
     "publish_session",
     "read_public_session_events",

@@ -625,3 +625,33 @@ test("root community guidance, trailing shell comments and continued module sele
   fs.symlinkSync(other.root, path.join(checkout.root, ".github"), "junction");
   assert.equal(seedGraderConfig({ root: checkout.root, features: "tests" }).sources.length, 0);
 });
+
+test("draft preview binds a session and revision, including when evidence is incomplete", async () => {
+  const session = new OnboardingSession();
+  const input = { sessionId: "demo", service: "codex", expectedRevision: "a".repeat(64) };
+  const config = { sessionId: "demo", revision: input.expectedRevision, published: false, state: "partial", score: null, commands: [], checks: [] };
+  let calls = 0;
+  const ctx: ToolContext = { session, endpointsOverride: { apiBase: "https://example.test" }, fetchImpl: async (url, init) => {
+    calls++;
+    assert.equal(String(url), "https://example.test/api/agent/grader/preview-session");
+    assert.deepEqual(JSON.parse(String(init?.body)), input);
+    return Response.json({ ok: true, config });
+  } };
+  const name = "preview_grader_session";
+  assert.equal((await callTool(name, input, ctx)).error, "no_key");
+  session.setKey("cot_" + "graderpreviewsynthetic00000001", "pasted");
+  for (const bad of [{}, { ...input, sessionId: "x".repeat(129) }, { ...input, teamId: "x" },
+    { ...input, expectedRevision: "no" }, { ...input, service: "" }]) {
+    assert.equal((await callTool(name, bad, ctx)).error, "bad_input");
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual((await callTool(name, input, ctx)).config, config);
+  for (const fields of [{ published: true }, { revision: "b".repeat(64) }, { state: "ready", score: 120 },
+    { state: "ready", stale: true }, { state: "ready", truncated: true }, { state: "unavailable" }, { score: 90 },
+    { commands: Array(21).fill({}) }, { checks: Array(61).fill({}) }]) {
+    const bad = { ...ctx, fetchImpl: async () => Response.json({ ok: true, config: { ...config, ...fields } }) };
+    assert.equal((await callTool(name, input, bad)).error, "grader_unavailable");
+  }
+  config.sessionId = "different";
+  assert.equal((await callTool(name, input, ctx)).error, "grader_unavailable");
+});
