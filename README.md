@@ -1077,13 +1077,13 @@ An example creation file is:
 {
   "idempotencyKey": "example-check-creation-1",
   "definition": {
-    "name": "Run unit tests",
+    "name": "Run pytest",
     "category": "unit_test",
     "satisfactionMode": "successful",
     "minimumOccurrences": 1,
     "aggregationMode": "once",
     "matcherRule": {
-      "include": { "field": "executable", "operator": "equals", "value": "make" }
+      "include": { "field": "executable", "operator": "equals", "value": "pytest" }
     }
   }
 }
