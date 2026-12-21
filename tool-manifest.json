@@ -1,9 +1,246 @@
 {
   "serverName": "codetelemetry",
-  "serverVersion": "0.17.0",
-  "registryHash": "507eb55abfc349fbc2047af20860203d7e8001565fc4fdc2114fe2aff32f09b9",
-  "toolCount": 43,
+  "serverVersion": "0.18.0",
+  "registryHash": "378231c2cfd7c45790d42dfa309311f26c646030730319b063b773d917f26d51",
+  "toolCount": 50,
   "tools": [
+    {
+      "name": "create_check",
+      "title": "create check",
+      "description": "Create an inactive standalone check with no Grader. Returns checkId, version and immutable digest. Never publishes a policy. Reuse the same idempotencyKey and definition after an uncertain response. Requires workspace:control.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "type": "object",
+            "description": "Unweighted check library definition with name and category, plus applicable matcherRule or evidence requirements. Do not supply id, weight, enabled or a Grader."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          }
+        },
+        "required": [
+          "definition",
+          "idempotencyKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "preview_check",
+      "title": "preview check",
+      "description": "Preview an unpublished check on retained personal history within the last 30 days. Poll get_check_run. Saves no check or policy. Reuse the same idempotencyKey after an uncertain submission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "through": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cohort": {
+            "type": "string",
+            "enum": [
+              "substantive",
+              "pull_requests"
+            ]
+          },
+          "definition": {
+            "type": "object",
+            "description": "Unweighted check library definition with name and category, plus applicable matcherRule or evidence requirements. Do not supply id, weight, enabled or a Grader."
+          }
+        },
+        "required": [
+          "definition",
+          "idempotencyKey",
+          "repository",
+          "from",
+          "through"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "backtest_check",
+      "title": "backtest check",
+      "description": "Backtest a saved check version without a Grader on retained personal history within 30 days. Poll get_check_run. Results stay separate from ingestion history and scores. Reuse the same idempotencyKey after an uncertain submission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "through": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cohort": {
+            "type": "string",
+            "enum": [
+              "substantive",
+              "pull_requests"
+            ]
+          },
+          "checkId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "checkId",
+          "version",
+          "idempotencyKey",
+          "repository",
+          "from",
+          "through"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_check_run",
+      "title": "get check run",
+      "description": "Read standalone preview/backtest progress and one bounded result page. Follow nextCursor. Runs expire after 24 hours. Report partial and unknown evidence explicitly.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[0-9]{1,4}$"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_check_run",
+      "title": "cancel check run",
+      "description": "Cancel a standalone check run; an in-flight bounded step may finish. Changes no policy or score.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "retry_check_run",
+      "title": "retry check run",
+      "description": "Retry a terminal standalone run with its pinned definition/window and fresh evidence. Use a new idempotencyKey for this retry, then reuse it if the response is uncertain.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          }
+        },
+        "required": [
+          "runId",
+          "idempotencyKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_check_results",
+      "title": "get check results",
+      "description": "Read independent check measurements by check and saved version or digest, without a Grader. Returns summary, coverage, freshness and paged sessions. start/end are Unix seconds, end exclusive, at most 365 days. Reuse the returned range and filters with nextCursor. Evidence requires authorized session reads. Missing evidence is not failure.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "checkId",
+          "version"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "discover_grader_checks",
       "title": "Discover Grader checks from history",
