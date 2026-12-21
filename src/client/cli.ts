@@ -8,6 +8,7 @@
 // The key is only ever read from disk / the device flow and used in-process; the
 // CLI prints it masked and never echoes the plaintext.
 
+import { deviceCommand, type DeviceHost } from "./deviceSession.ts";
 import { reportRolloutRepositories } from "./rolloutRepository.ts";
 import fs from "node:fs";
 import { joinOrganization, workspaceProject } from "./join.ts";
@@ -103,6 +104,9 @@ Usage:
                          [--client codex|claude] [--project PATH] [--plan FILE]
                          Resume with just bootstrap <name>. --plan supplies Grader checks/features.
                          New setups capture prompts/tool content; --no-enrich opts out.
+  codetelemetry-connect device enroll <personal-tenant-id>
+  codetelemetry-connect device check|forget <personal-tenant-id> <installation>
+                         Personal pilot. OS credentials and a delivery probe only. No settings changes.
   codetelemetry-connect login [options]       Authenticate via device code, then do the above
   codetelemetry-connect public-sessions list|show <id>|events <id>
                          Read public sample and published sessions; no sign-in.
@@ -749,9 +753,10 @@ async function runImportCommand(
 /** What a caller may replace: the machine the Cursor collector is installed on,
  *  the service manager the Kiro collector is enabled with, and the fetch
  *  onboarding uses. Tests pass them; the CLI passes none. */
-export type RunDeps = { cursor?: CursorCommandHost; activity?: ActivityHost; kiro?: KiroServiceOptions; fetchImpl?: FetchLike };
+export type RunDeps = { device?: DeviceHost; cursor?: CursorCommandHost; activity?: ActivityHost; kiro?: KiroServiceOptions; fetchImpl?: FetchLike };
 
 export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
+  if (argv[0] === "device") return deviceCommand(argv.slice(1), out, deps.device);
   if(argv[0]==="run") {
     const context=loadWorkspace(argv[1]);const binding=findWorkspaceBinding(process.cwd(), context.name);
     if(binding&&!sameWorkspace(binding,context))throw new Error("Selected context conflicts with this repository.");

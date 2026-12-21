@@ -75,3 +75,47 @@ kept. Each installs a hook program and a background collector, as for Cursor, an
 each session records its surface. Devin Cloud uses the CodeTelemetry Devin plugin
 (`devin plugin build <dir>`). `antigravity|devin status`, `disable`, `enable`,
 `uninstall [--purge]`, `retry-rejected` and `collect [--once]` work as for Cursor.
+
+## Personal device pilot
+
+For accounts with device enrollment enabled, Connect can test delivery
+without writing a persistent API key or changing an agent's configuration.
+Use the personal tenant ID for the account you will sign into. If you have a
+personal workspace ID beginning with `pt-`, use the part after that prefix.
+This mode targets the hosted service only.
+
+```sh
+codetelemetry-connect device enroll <personal-tenant-id>
+codetelemetry-connect device check <personal-tenant-id> <installation>
+codetelemetry-connect device forget <personal-tenant-id> <installation>
+```
+
+Run enrollment in your own terminal. Open the printed CodeTelemetry URL,
+sign into the intended account, enter the short code and compare both
+fingerprints before approving. Keep the printed installation ID. Each
+enrollment creates a distinct device. If setup stops after approval, revoke
+the named device on [Devices](https://codetelemetry.com/app/devices) before
+trying again. An unavailable account cannot enroll.
+
+Enrollment and check each send one synthetic delivery probe after verifying
+the personal destination. Check opens the saved installation and renews both
+permissions. A network failure leaves the saved installation available for a
+later check. A clock warning requires synchronizing the system clock.
+The command never switches to legacy login on an error.
+
+Revoke access in **Devices** first. Then run **forget** to remove the local
+signing keys. Forget works offline and cannot revoke server access. A
+revoked device loses renewal and delivery status immediately. An existing
+writer can take up to a minute to stop.
+
+Connect uses two independent P-256 signing keys and stores the installation
+binding and keys together in the OS credential store. Delivery and write
+tokens stay in the process and expire separately. Linux requires an unlocked
+Secret Service and `/usr/bin/secret-tool` (libsecret-tools). macOS uses the
+login Keychain and Windows uses Credential Manager through Windows PowerShell.
+If the store is missing, locked or blocked by policy, enrollment stops.
+There is no plaintext fallback. A process running as the same user may
+still be able to access the unlocked store or invoke the client.
+
+This pilot leaves existing telemetry, API keys, imports and agent configuration
+alone. It does not migrate an existing exporter or set up background delivery.
