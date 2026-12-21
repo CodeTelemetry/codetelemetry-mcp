@@ -23,6 +23,8 @@ export const PUBLIC_MODULES = [
   "src/client/config",
   "src/client/connectivity",
   "src/client/deviceClient",
+  "src/client/deviceSession",
+  "src/client/deviceStore",
   "src/client/keys",
   "src/client/onboard",
   "src/client/otlp",

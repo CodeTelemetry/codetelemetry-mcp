@@ -1040,3 +1040,9 @@ released. A collector that reaches a service without it keeps its records in the
 spool and retries every 15 minutes; it sets a batch aside only when the service
 refuses that batch for 24 hours, and `cursor retry-rejected` sends set-aside
 batches again.
+
+### Personal device pilot
+
+See the [Connect device commands](https://github.com/CodeTelemetry/codetelemetry-mcp/blob/main/packages/connect/README.md#personal-device-pilot)
+to test enrollment and delivery on an enabled account. This opt-in CLI path
+leaves the existing MCP login and agent settings unchanged.

@@ -49,6 +49,7 @@ test("installed Connect and its Kiro and Cursor collectors use only the public c
   assert.match(printConfig("--client", "pi"), /"captureContent": "full"/);
   assert.deepEqual(JSON.parse(printConfig("--client", "kiro")).content, { prompts: true, toolDetails: true });
   const help = execFileSync(process.execPath, [cli, "--help"], {encoding: "utf8", timeout: 10_000, env: cliEnv});
+  assert.match(help, /device enroll/);
   assert.match(help, /kiro status/);
   assert.match(help, /cursor status/);
   runNpm(["install", "--ignore-scripts", "--no-package-lock", tarball], customer);
