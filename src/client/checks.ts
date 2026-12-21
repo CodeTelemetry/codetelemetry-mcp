@@ -62,6 +62,8 @@ export async function runChecksCommand(args: string[], flags: Record<string, str
     const buffer = Buffer.alloc(48 * 1024 + 1), bytes = fs.readSync(fd, buffer); if (bytes > 48 * 1024) throw new Error("Input exceeds 48 KiB."); input = buffer.subarray(0,bytes).toString("utf8");
   } finally { fs.closeSync(fd); }
   if (flags["api-base"] !== undefined && typeof flags["api-base"] !== "string") throw new Error("--api-base takes a URL.");
-  const result = await requestCheck({ operation, args: JSON.parse(input), key: env.CODETELEMETRY_INGEST_KEY ?? "", apiBase: flags["api-base"] as string | undefined, fetchImpl });
+  let parsed: Record<string, unknown>;
+  try { parsed = JSON.parse(input); } catch { throw new Error("Input must contain a valid JSON object."); }
+  const result = await requestCheck({ operation, args: parsed, key: env.CODETELEMETRY_INGEST_KEY ?? "", apiBase: flags["api-base"] as string | undefined, fetchImpl });
   out(JSON.stringify(result)); return result.ok ? 0 : 1;
 }

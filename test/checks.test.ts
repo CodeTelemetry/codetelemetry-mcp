@@ -42,6 +42,10 @@ test("CLI reads bounded explicit input and performs only the selected API reques
       return new Response(JSON.stringify({ ok: true, config: { contractVersion: 1, sessions: [], nextCursor: null } }));
     }, { CODETELEMETRY_INGEST_KEY: key });
     assert.equal(result, 0); assert.equal(requests, 1); assert.equal(JSON.parse(lines[0]).contractVersion, 1);
+    fs.writeFileSync(file, "invalid " + key);
+    await assert.rejects(runChecksCommand(["create"], { input: file }, () => {}), error => {
+      assert.ok(!String(error).includes(key)); return /valid JSON object/.test(String(error));
+    });
     fs.writeFileSync(file, "x".repeat(48 * 1024 + 1));
     await assert.rejects(runChecksCommand(["create"], { input: file }, () => {}), /48 KiB/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
