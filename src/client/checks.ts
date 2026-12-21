@@ -1,7 +1,7 @@
 // Public v1 wire adapter only. Evaluation and authorization belong to the service.
 import fs from "node:fs";
 import { resolveEndpoints } from "./config.ts";
-import { looksLikeKey } from "./keys.ts";
+import { looksLikeKey, scrub } from "./keys.ts";
 import type { FetchLike } from "./otlp.ts";
 
 const string = { type: "string", minLength: 1, maxLength: 128 };
@@ -46,7 +46,7 @@ export async function requestCheck(options: { operation: CheckOperation; args: R
     if (!response.ok || body?.ok !== true) return { ok: false, error: typeof body?.error === "string" && /^[a-z_]{1,64}$/.test(body.error) && !body.error.startsWith("cot_") ? body.error : "check_failed", httpStatus: response.status,
       message: "Check request failed. For uncertain submissions, retry with the same idempotency key and input." };
     if (body.config?.contractVersion !== 1) return { ok: false, error: "unsupported_contract", message: "Expected standalone check contract v1." };
-    return { ...body.config, ok: true };
+    return JSON.parse(scrub(JSON.stringify({ ...body.config, ok: true })));
   } catch { return { ok: false, error: "check_request_uncertain", message: "The response could not be confirmed. Retry a submission with the same idempotency key and input." }; }
 }
 export const CHECKS_HELP = `checks create|preview|backtest|run|results|cancel|retry --input <json-file>

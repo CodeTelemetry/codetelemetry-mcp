@@ -30,6 +30,8 @@ test("errors, unknown contracts and uncertain requests never retry or expose ser
   assert.equal((await requestCheck({ ...opts, fetchImpl: async () => new Response(JSON.stringify({ ok: true, config: { contractVersion: 2 } })) })).error, "unsupported_contract");
   assert.equal((await requestCheck({ ...opts, fetchImpl: async () => { requests++; throw new Error(key); } })).error, "check_request_uncertain");
   assert.equal(requests, 2);
+  const echoed = await requestCheck({ ...opts, fetchImpl: async () => new Response(JSON.stringify({ ok: true, config: { contractVersion: 1, accidental: key } })) });
+  assert.ok(!JSON.stringify(echoed).includes(key));
   assert.equal((await requestCheck({ ...opts, fetchImpl: async () => new Response("x".repeat(256 * 1024 + 1)) })).error, "check_request_uncertain");
 });
 test("CLI reads bounded explicit input and performs only the selected API request", async () => {
