@@ -14,6 +14,7 @@ export const PUBLIC_MODULES = [
   "src/client/bootstrapGitHub",
   "src/version",
   "src/client/agent",
+  "src/client/checks",
   "src/client/graderSeed",
   "src/client/graderDiscovery",
   "src/client/graderArtifact",

@@ -19,7 +19,7 @@ withheld whole, which also withholds harmless commands such as `psql -p 5432`.
 
 ## Organization projects
 
-Use `npx -y @codetelemetry/connect@0.9.3 join --organization-id tm_example --client codex --project .`
+Use `npx -y @codetelemetry/connect@0.10.0 join --organization-id tm_example --client codex --project .`
 from the project you choose, or use `--client claude`. Approve the displayed existing
 organization and follow the saved workspace's launch instructions. New connections
 capture prompts and supported tool content; `--no-enrich` opts out on new setup.
@@ -75,3 +75,8 @@ kept. Each installs a hook program and a background collector, as for Cursor, an
 each session records its surface. Devin Cloud uses the CodeTelemetry Devin plugin
 (`devin plugin build <dir>`). `antigravity|devin status`, `disable`, `enable`,
 `uninstall [--purge]`, `retry-rejected` and `collect [--once]` work as for Cursor.
+
+Standalone checks are available through `checks create|preview|backtest|run|results|cancel|retry --input <json-file>`.
+Use `CODETELEMETRY_INGEST_KEY`; these commands do not run onboarding or change
+telemetry configuration. Inputs and retry/pagination rules are documented in
+the [repository README](../../README.md#standalone-checks).
