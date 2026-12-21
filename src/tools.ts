@@ -1,3 +1,4 @@
+import { CHECK_TOOLS, checkSchema, requestCheck } from "./client/checks.ts";
 // The CodeTelemetry MCP tool registry. Pure and transport-agnostic: each tool is
 // a plain async handler over the connect core, returning a MODEL-SAFE object. The
 // SDK wiring in server.ts maps these onto the wire; the tests drive them directly.
@@ -833,6 +834,12 @@ async function requestGraderRun(ctx: ToolContext, route: string, args: Record<st
 }
 
 export const TOOLS: ToolDef[] = [
+  ...CHECK_TOOLS.map(tool => ({ name: tool.name, title: tool.name.replaceAll("_", " "), description: tool.description, inputSchema: checkSchema(tool),
+    async handler(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
+      return requestCheck({ operation: tool.operation, args, key: ctx.session.useKey(), apiBase: endpointsFor(ctx).apiBase, fetchImpl: ctx.fetchImpl,
+        ...(ctx.workspace ? { workspace: { tenantId: ctx.workspace.scope.tenantId, teamId: ctx.workspace.scope.teamId, billingAccountId: ctx.workspace.scope.billingAccountId } } : {}) });
+    },
+  })),
   ...GRADER_RUN_TOOLS.map(tool => ({
     name: tool.name, title: tool.title, description: tool.description,
     inputSchema: obj(tool.properties, [...tool.required]),

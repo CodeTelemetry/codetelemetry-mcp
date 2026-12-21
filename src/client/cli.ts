@@ -1,3 +1,4 @@
+import { CHECKS_HELP, runChecksCommand } from "./checks.ts";
 // Zero-dependency CLI. Subcommands:
 //   codetelemetry-connect <cot_key>     fast path: write config + test + verify
 //   codetelemetry-connect login         device flow → key → write + test + verify
@@ -55,7 +56,7 @@ import {
 
 /** The @codetelemetry/connect release this source is published as. Keep it in
  *  step with packages/connect/package.json; a test fails when they differ. */
-export const CONNECT_VERSION = "0.9.3";
+export const CONNECT_VERSION = "0.10.0";
 
 type Parsed = { _: string[]; flags: Record<string, string | boolean> };
 
@@ -183,6 +184,8 @@ host-metrics options:
   --processes <a,b,c>    Executable names counted as agentd process health
   --interfaces           Keep per-interface network breakdown (off by default)
   --mounts               Keep per-mount filesystem breakdown (off by default)
+
+${CHECKS_HELP}
 
 ${PUBLIC_SESSIONS_HELP}
 
@@ -848,6 +851,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return result.ok?0:2;
   }
   if (cmd === "kiro") return runKiroCommand(_.slice(1), flags, out);
+  if (cmd === "checks") return runChecksCommand(_.slice(1), flags, out);
   if (cmd === "public-sessions") return runPublicSessionsCommand(_.slice(1), flags, out);
   if (cmd === "cursor") return runCursorCommand(_.slice(1), flags, out, { connectVersion: CONNECT_VERSION, ...deps.cursor });
   if (cmd === "antigravity" || cmd === "devin") {

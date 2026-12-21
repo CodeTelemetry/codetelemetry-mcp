@@ -33,7 +33,7 @@ deterministic (see [Releases & discovery](#releases--discovery)):
 ```json
 {
   "mcpServers": {
-    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.17.0", "codetelemetry-mcp"] }
+    "codetelemetry": { "command": "npx", "args": ["-y", "--package=@codetelemetry/mcp@0.18.0", "codetelemetry-mcp"] }
   }
 }
 ```
@@ -47,7 +47,7 @@ sessions without local setup, or **Connect my coding tool** to record your own w
 Run the project connection command from the repository you choose:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.3 join --organization-id tm_example --client codex --project .
+npx -y @codetelemetry/connect@0.10.0 join --organization-id tm_example --client codex --project .
 # For Claude Code, use --client claude.
 ```
 
@@ -69,9 +69,9 @@ verification. **My sessions** is scoped to your authenticated ingest ownership;
 Optional history import uses the saved project and credentials, without a key argument:
 
 ```sh
-npx -y @codetelemetry/connect@0.9.3 import --workspace <name> --preview
+npx -y @codetelemetry/connect@0.10.0 import --workspace <name> --preview
 # Choose numbers from that preview; no session content uploads until confirmation:
-npx -y @codetelemetry/connect@0.9.3 import --workspace <name> --select 1,2 --confirm
+npx -y @codetelemetry/connect@0.10.0 import --workspace <name> --select 1,2 --confirm
 ```
 
 Preview is local-only and defaults to the last 30 days. It keeps at most 100 session
@@ -400,6 +400,13 @@ and cost are not part of either agent's hooks. `antigravity|devin status`, `disa
 | `seed_grader_config` | Inspect local agent instructions, selected skills, and project task files; return source text and command-check candidates for the user's requested grading focus. Reads files without running commands or uploading them. |
 | `publish_grader_config` | Publish the reviewed draft as a new policy version using its exact revision. Completes setup through MCP; historical scores remain unchanged. |
 | `write_grader_config_artifact` | Write selected checks as Terraform HCL or a standalone Pulumi YAML program, choosing the format from repository context. Refuses overwrites; runs no commands. |
+| `create_check` | Save an inactive standalone check without publishing a policy. |
+| `preview_check` | Preview an unsaved check against retained personal history. |
+| `backtest_check` | Backtest a saved check/version with no Grader. |
+| `get_check_run` | Poll standalone progress and bounded result pages. |
+| `cancel_check_run` | Cancel a standalone run. |
+| `retry_check_run` | Retry a terminal run with its pinned definition and window. |
+| `get_check_results` | Read independent check/version measurements and paged sessions. |
 | `discover_grader_checks` | Discover common checks from recorded repository history; returns an asynchronous run ID. |
 | `backtest_grader_checks` | Backtest candidate IDs or saved draft checks using pinned evidence and the live evaluator. `grader` backtests another Grader's draft checks. |
 | `get_grader_run` | Read progress, coverage, candidates and paged results, plus the workspace's Graders with their IDs and the current draft revision. |
@@ -1040,3 +1047,54 @@ released. A collector that reaches a service without it keeps its records in the
 spool and retries every 15 minutes; it sets a batch aside only when the service
 refuses that batch for 24 hours, and `cursor retry-rejected` sends set-aside
 batches again.
+
+## Standalone checks
+
+MCP provides `create_check`, `preview_check`, `backtest_check`, `get_check_run`,
+`get_check_results`, `cancel_check_run` and `retry_check_run`. These require no
+Grader and never publish a policy. Preview and backtest use personal retained
+history within 30 days; results distinguish unknown/partial evidence from
+failure. Runs expire after 24 hours. Creation requires workspace control;
+other operations require workspace read access.
+
+The CLI exposes the same operations with JSON input and output:
+
+```sh
+# request.json contains an unweighted library definition and a unique retry key.
+npx -y @codetelemetry/connect@0.10.0 checks create --input request.json
+# A saved-version backtest input contains checkId, version, repository,
+# from/through ISO timestamps and a unique idempotencyKey.
+npx -y @codetelemetry/connect@0.10.0 checks backtest --input backtest.json
+# Poll using {"runId":"<returned ID>"}; follow nextCursor explicitly.
+npx -y @codetelemetry/connect@0.10.0 checks run --input run.json
+```
+
+Set `CODETELEMETRY_INGEST_KEY` in the environment. These commands perform no
+onboarding or telemetry configuration. Every response uses contract version 1.
+An example creation file is:
+
+```json
+{
+  "idempotencyKey": "example-check-creation-1",
+  "definition": {
+    "name": "Run unit tests",
+    "category": "unit_test",
+    "satisfactionMode": "successful",
+    "minimumOccurrences": 1,
+    "aggregationMode": "once",
+    "matcherRule": {
+      "include": { "field": "executable", "operator": "equals", "value": "make" }
+    }
+  }
+}
+```
+
+Creation saves an inactive version. Reuse identical input and the same
+idempotency key after an uncertain response; the client never retries
+implicitly. A deliberate new backtest/retry uses a new key. Read independent
+history with `checks results`: select `checkId` and integer `version` or an
+immutable digest. Optional `start`/`end` are Unix seconds (end exclusive), up to
+365 days, with `limit` 1–100. For pagination reuse the returned range and filters
+with `nextCursor`. Evidence requires a separately authorized session read.
+Organization keys support creation and independent results; historical runs
+explicitly require personal scope. Existing Grader tools remain compatible.

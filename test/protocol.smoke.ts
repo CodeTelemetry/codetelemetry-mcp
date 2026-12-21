@@ -227,3 +227,20 @@ test("MCP protocol: a wide Grader seed remains useful inside the complete respon
     assert.ok(Buffer.byteLength(JSON.stringify(response)) < 64 * 1024 - 512);
   } finally { await client.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test("MCP protocol: standalone tools return versioned results without a Grader", async () => {
+  const session = new OnboardingSession(); session.setKey("cot_" + "a".repeat(40), "pasted");
+  let requests = 0;
+  const server = buildServer({ session, fetchImpl: async (url, init) => {
+    requests++; assert.equal(url, "https://codetelemetry.com/api/agent/checks/v1/run");
+    assert.deepEqual(JSON.parse(String(init?.body)), { runId: "a".repeat(36), cursor: "1" });
+    return new Response(JSON.stringify({ ok: true, config: { contractVersion: 1, runId: "a".repeat(36), status: "partial", results: [], coverage: { complete: false }, nextCursor: "2" } }));
+  } });
+  const [ct, st] = InMemoryTransport.createLinkedPair(); const client = new Client({ name: "check-smoke", version: "1" });
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  try {
+    assert.ok((await client.listTools()).tools.some(t => t.name === "create_check"));
+    const result = await client.callTool({ name: "get_check_run", arguments: { runId: "a".repeat(36), cursor: "1" } });
+    assert.equal(result.isError, false); assert.equal((result.structuredContent as Record<string, unknown>)?.contractVersion, 1); assert.equal((result.structuredContent as Record<string, unknown>)?.nextCursor, "2"); assert.equal(requests, 1);
+  } finally { await client.close(); await server.close(); }
+});
