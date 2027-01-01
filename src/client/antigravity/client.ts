@@ -37,6 +37,6 @@ export const ANTIGRAVITY_CLIENT: ActivityClient = Object.freeze({
   manualBlock: (command: string) => JSON.stringify({ codetelemetry: antigravityHookEntry(command) }, null, 2),
   notes: [
     "The Antigravity App, IDE and CLI read this hooks file; restart a running agy session to pick it up.",
-    "Each session records its surface (App, IDE or CLI). Token counts and cost are not part of Antigravity's hooks.",
+    "Each session records its surface (App, IDE or CLI), prompts, tool calls and durations, and PLANNER_RESPONSE token usage (replies and reasoning remain opt-in).",
   ],
 });

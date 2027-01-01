@@ -8,9 +8,9 @@ import { CURSOR_LIMITS } from "../cursor/records.ts";
 import type { HookLimits } from "./collector.ts";
 import { ACTIVITY_HOOK_LIMITS, type ActivitySpoolLine } from "./program.ts";
 
-/** Prompt text, and tool input, output and error text. Neither agent's hooks
- *  carry an account email. */
-export type ActivityPolicy = { prompts: boolean; toolDetails: boolean };
+/** Prompt text, tool details, and optional v2 assistant reply / private
+ *  reasoning capture (both default false on migrated v1 installs). */
+export type ActivityPolicy = { prompts: boolean; toolDetails: boolean; replies?: boolean; reasoning?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const IDENTITY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -20,10 +20,13 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true });
 export const CONNECT_VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$/;
 
 export function isActivityPolicy(value: unknown): value is ActivityPolicy {
-  return isRecord(value) && typeof value.prompts === "boolean" && typeof value.toolDetails === "boolean";
+  return isRecord(value) && typeof value.prompts === "boolean" && typeof value.toolDetails === "boolean" &&
+    (value.replies === undefined || typeof value.replies === "boolean") &&
+    (value.reasoning === undefined || typeof value.reasoning === "boolean");
 }
 export function activityPolicyIsReduced(framed: ActivityPolicy, current: ActivityPolicy): boolean {
-  return (framed.prompts && !current.prompts) || (framed.toolDetails && !current.toolDetails);
+  return (framed.prompts && !current.prompts) || (framed.toolDetails && !current.toolDetails) ||
+    (Boolean(framed.replies) && !current.replies) || (Boolean(framed.reasoning) && !current.reasoning);
 }
 
 /** Cursor's delivery and per-tick bounds, and the context an activity client keeps. */
@@ -55,7 +58,12 @@ export function parseActivitySpoolLine(bytes: Uint8Array, hooks: readonly string
     typeof value.session !== "string" || !IDENTITY.test(value.session) ||
     !isActivityPolicy(value.p) || !isRecord(value.payload)) return null;
   return { v: 1, id: value.id, t: value.t, hook: value.hook, session: value.session,
-    p: { prompts: value.p.prompts, toolDetails: value.p.toolDetails }, payload: value.payload };
+    p: {
+      prompts: value.p.prompts,
+      toolDetails: value.p.toolDetails,
+      ...(typeof value.p.replies === "boolean" ? { replies: value.p.replies } : {}),
+      ...(typeof value.p.reasoning === "boolean" ? { reasoning: value.p.reasoning } : {}),
+    }, payload: value.payload };
 }
 
 /** Bytes one record adds to an envelope of `scope`, its separator included. */

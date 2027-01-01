@@ -83,21 +83,25 @@ test("Antigravity hook: each prompt step once, the exit code from the tool's own
     assert.deepEqual(runHook(program, payload), { status: 0, stdout: "" });
   }
   const lines = spooled(state);
-  assert.deepEqual(lines.map(line => [line.hook, line.payload.step_index]), [["prompt", 0], ["prompt", 4], ["tool", 2], ["tool", 6]],
-    "both prompts once, the system message never, PreInvocation nothing");
-  const [first, second, ok, failed] = lines;
+  assert.deepEqual(lines.map(line => [line.hook, line.payload.step_index]),
+    [["prompt", 0], ["prompt", 4], ["model_call", 1], ["model_call", 3], ["tool", 2], ["tool", 6]],
+    "both prompts and both model calls once, the system message never, PreInvocation nothing");
+  const [first, second, _m1, _m2, ok, failed] = lines;
   assert.equal(first.payload.prompt, "list the files");
   assert.equal(second.payload.prompt, first.payload.prompt, "identical text, a second prompt");
   assert.equal(first.t, "4102444801000000000", "a prompt's time is its transcript step's");
   assert.deepEqual([ok.payload.exit_code, ok.payload.prompt_step, ok.payload.output, ok.payload.tool_input], [0, 0, "a.txt\nb.txt\n", { CommandLine: "ls" }]);
   assert.deepEqual([failed.payload.exit_code, failed.payload.error_bytes, failed.payload.prompt_step], [2, 0, 4], "a failing command is its exit code, not its empty error");
   assert.ok(lines.every(line => line.payload.surface === "app" && line.session === CONVERSATION));
-  assert.deepEqual(lines.map(line => line.id), [eventId("antigravity-hooks-v1", CONVERSATION, "prompt", 0), eventId("antigravity-hooks-v1", CONVERSATION, "prompt", 4),
-    eventId("antigravity-hooks-v1", CONVERSATION, "tool", 2), eventId("antigravity-hooks-v1", CONVERSATION, "tool", 6)]);
+  assert.deepEqual(lines.map(line => line.id), [
+    eventId("antigravity-hooks-v1", CONVERSATION, "prompt", 0), eventId("antigravity-hooks-v1", CONVERSATION, "prompt", 4),
+    eventId("antigravity-hooks-v1", CONVERSATION, "model_call", 1), eventId("antigravity-hooks-v1", CONVERSATION, "model_call", 3),
+    eventId("antigravity-hooks-v1", CONVERSATION, "tool", 2), eventId("antigravity-hooks-v1", CONVERSATION, "tool", 6),
+  ]);
   assert.equal(fs.existsSync(path.join(state, "dropped")), false);
-  // The same events again write the tools again (their ids are fixed) and no prompt.
+  // The same events again write the tools again (their ids are fixed) and no prompt or model_call.
   runHook(program, agPayload(transcript, "PostToolUse", tool(2, "ls")));
-  assert.deepEqual(spooled(state).slice(4).map(line => line.hook), ["tool"]);
+  assert.deepEqual(spooled(state).slice(6).map(line => line.hook), ["tool"]);
 });
 
 test("Antigravity hook: content only under its options, a credential scrubbed, a bad event counted, the CLI and IDE named", t => {
@@ -264,12 +268,15 @@ test("the Antigravity source: its wire names, each prompt step sent once, conten
   await collector.tick({ immediate: true });
   assert.equal(posts.length, 1);
   const { body } = posts[0];
-  assert.deepEqual(body.resourceLogs[0].resource.attributes.map((a: any) => [a.key, a.value.stringValue]),
-    [["service.name", "antigravity"], ["codetelemetry.connect.version", "0.12.0"]]);
+  const resMap = Object.fromEntries(body.resourceLogs[0].resource.attributes.map((a: any) => [a.key, a.value.stringValue]));
+  assert.equal(resMap["service.name"], "antigravity");
+  assert.equal(resMap["codetelemetry.connect.version"], "0.12.0");
+  assert.equal(resMap["os.type"], process.platform);
+  assert.ok(typeof resMap["service.instance.id"] === "string" && resMap["service.instance.id"].length > 0);
   assert.deepEqual(body.resourceLogs[0].scopeLogs[0].scope, { name: "codetelemetry-connect.antigravity-hooks", version: "1" });
   const records = recordsOf(body, "antigravity.source.record");
   assert.deepEqual(records.map((r: any) => [r["event.name"], r["session.id"], r["source.event.id"], r["antigravity.source.version"], r.record.kind]),
-    [["antigravity.source_record", CONVERSATION, "a".repeat(32), 1, "prompt"], ["antigravity.source_record", CONVERSATION, "b".repeat(32), 1, "tool"]],
+    [["antigravity.source_record", CONVERSATION, "a".repeat(32), 2, "prompt"], ["antigravity.source_record", CONVERSATION, "b".repeat(32), 2, "tool"]],
     "the repeated prompt step is consumed and not sent");
   assert.equal(records[0].record.payload.prompt, "hello");
   assert.deepEqual(records[1].record.payload, { step_index: 2, surface: "app", tool_name: "run_command", error_bytes: 0, exit_code: 1, prompt_step: 0 },
